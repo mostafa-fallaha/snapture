@@ -1,24 +1,20 @@
 use std::path::PathBuf;
 
-use ashpd::desktop::screenshot::Screenshot;
-use image::RgbaImage;
+use ashpd::desktop::{ResponseError, screenshot::Screenshot};
 use url::Url;
 
 use crate::error::{AppResult, SnaptureError};
 
-pub struct CapturedImage {
-    pub image: RgbaImage,
-}
-
-pub async fn capture_screenshot() -> AppResult<CapturedImage> {
+pub async fn capture_screenshot() -> AppResult<Option<PathBuf>> {
     let request = Screenshot::request().modal(true).interactive(true);
-    let response = request.send().await?;
-    let screenshot = response.response()?;
-    let uri = screenshot.uri().to_string();
-    let path = file_path_from_uri(&uri)?;
-    let image = image::open(path)?.to_rgba8();
-
-    Ok(CapturedImage { image })
+    match request.send().await.and_then(|request| request.response()) {
+        Ok(screenshot) => file_path_from_uri(screenshot.uri().as_str()).map(Some),
+        Err(
+            ashpd::Error::Response(ResponseError::Cancelled)
+            | ashpd::Error::Portal(ashpd::PortalError::Cancelled(_)),
+        ) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn file_path_from_uri(uri: &str) -> AppResult<PathBuf> {

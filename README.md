@@ -4,7 +4,8 @@
 
 ## Features
 
-- Capture a screenshot through the screenshot portal and copy it directly to the clipboard
+- Save captures in Pictures/Screenshots and copy them to the clipboard
+- Click a native desktop notification to open the corresponding capture in Snapture
 - Open an existing local PNG directly in the editor
 - Open the current image in an `egui` annotation editor
 - Draw freehand pen strokes
@@ -80,7 +81,7 @@ cargo build
 cargo run
 ```
 
-This captures a screenshot, copies it to the clipboard, and exits without opening the editor.
+Select a region or capture mode in the desktop screenshot picker. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
 
 Open a local PNG directly:
 
@@ -88,12 +89,12 @@ Open a local PNG directly:
 cargo run -- /path/to/image.png
 ```
 
-## Wayland Notes
+## Linux desktop integration
 
-- Screenshot capture uses `xdg-desktop-portal` through `ashpd`, which is the intended path for GNOME Wayland.
-- This MVP intentionally does not try to bypass Wayland with a custom global screen overlay or direct X11-only screen grab APIs.
-- With no CLI arguments, Snapture runs the portal screenshot flow, copies the captured image to the clipboard, and exits without opening the editor.
-- When launched with a single PNG file path, Snapture skips portal capture and opens that image directly in the editor.
+- Capture uses the XDG Screenshot portal. Install a portal backend that implements Screenshot for your desktop or compositor.
+- Snapture sends notifications through the freedesktop notification service. The desktop controls banner appearance, notification history, and Do Not Disturb. Some screenshot pickers also show their own capture confirmation.
+- A windowless helper starts on the first capture and serves the clipboard and notification clicks on the session bus. Each click opens the corresponding saved file directly in Snapture, regardless of your default PNG viewer.
+- On desktops without notification actions, Snapture sends a passive confirmation. With notifications disabled or unavailable, the saved PNG and clipboard remain available.
 - OCR uses the bundled `models/text-detection.rten` and `models/text-recognition.rten` files from this repository.
 - Save uses a `zenity` save dialog on Linux, initialized from the suggested path shown in the left toolbar.
 - Clipboard image support depends on the Wayland clipboard stack on the host session.
@@ -114,7 +115,7 @@ The installer copies `snapture.desktop` into `~/.local/share/applications/` and 
 
 ## Arch Linux Packages
 
-Likely packages you will want installed:
+Example packages for GNOME Wayland on Arch Linux (use the screenshot portal backend for your own desktop):
 
 ```bash
 sudo pacman -S --needed base-devel xdg-desktop-portal xdg-desktop-portal-gnome pipewire \

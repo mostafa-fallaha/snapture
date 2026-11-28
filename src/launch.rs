@@ -8,9 +8,9 @@ use image::RgbaImage;
 use url::Url;
 
 use crate::{
-    capture::capture_before_ui,
+    capture::{capture_screenshot, save_capture},
     error::{AppResult, SnaptureError},
-    services::clipboard,
+    services::capture_session,
 };
 
 pub struct LaunchImage {
@@ -21,7 +21,8 @@ pub struct LaunchImage {
 
 #[derive(Debug, Eq, PartialEq)]
 enum LaunchRequest {
-    CaptureToClipboard,
+    Capture,
+    CaptureService,
     OpenFile(PathBuf),
 }
 
@@ -35,14 +36,26 @@ pub fn launch_before_ui() -> AppResult<LaunchAction> {
     let request = resolve_launch_request(args)?;
 
     match request {
-        LaunchRequest::CaptureToClipboard => capture_to_clipboard().map(|()| LaunchAction::Exit),
+        LaunchRequest::Capture | LaunchRequest::CaptureService => {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()?;
+            if request == LaunchRequest::CaptureService {
+                runtime.block_on(capture_session::serve())?;
+            } else {
+                runtime.block_on(capture_and_notify())?;
+            }
+            Ok(LaunchAction::Exit)
+        }
         LaunchRequest::OpenFile(path) => open_png(path).map(LaunchAction::OpenEditor),
     }
 }
 
 fn resolve_launch_request(args: Vec<OsString>) -> AppResult<LaunchRequest> {
     match args.len() {
-        0 => Ok(LaunchRequest::CaptureToClipboard),
+        0 => Ok(LaunchRequest::Capture),
+        1 if args[0] == capture_session::SERVICE_ARG => Ok(LaunchRequest::CaptureService),
         1 => Ok(LaunchRequest::OpenFile(PathBuf::from(&args[0]))),
         count => Err(SnaptureError::Message(format!(
             "expected exactly zero or one PNG file path, got {count}"
@@ -50,14 +63,18 @@ fn resolve_launch_request(args: Vec<OsString>) -> AppResult<LaunchRequest> {
     }
 }
 
-fn capture_to_clipboard() -> AppResult<()> {
-    let capture = capture_before_ui()
-        .map_err(|error| SnaptureError::Message(format!("screenshot capture failed: {error}")))?;
-
-    clipboard::copy_rgba_image(&capture.image).map_err(|error| {
-        SnaptureError::Message(format!("failed to copy screenshot to clipboard: {error}"))
-    })?;
-
+async fn capture_and_notify() -> AppResult<()> {
+    let Some(source) = capture_screenshot().await? else {
+        return Ok(());
+    };
+    match save_capture(&source) {
+        Ok(path) => capture_session::publish(&file_uri_from_path(&path)?, true).await?,
+        Err(error) => {
+            // The portal file can still be copied if the Pictures directory is unwritable.
+            capture_session::publish(&file_uri_from_path(&source)?, false).await?;
+            return Err(error);
+        }
+    }
     Ok(())
 }
 
@@ -128,7 +145,7 @@ mod tests {
     #[test]
     fn resolves_capture_to_clipboard_when_no_path_is_passed() {
         let request = resolve_launch_request(Vec::<OsString>::new()).unwrap();
-        assert_eq!(request, LaunchRequest::CaptureToClipboard);
+        assert_eq!(request, LaunchRequest::Capture);
     }
 
     #[test]

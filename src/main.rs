@@ -42,6 +42,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         config.app_name,
         options,
         Box::new(move |cc| {
+            if let Err(err) = services::activation::apply_to_editor(cc) {
+                eprintln!("snapture: could not activate editor window: {err}");
+            }
             Ok(Box::new(SnaptureApp::new(
                 cc,
                 config.clone(),
