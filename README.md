@@ -35,7 +35,9 @@
 └── src
     ├── app.rs
     ├── capture
+    │   ├── access.rs
     │   ├── mod.rs
+    │   ├── picker.rs
     │   └── portal.rs
     ├── config.rs
     ├── editor
@@ -81,7 +83,7 @@ cargo build
 cargo run
 ```
 
-Select a region or capture mode in the desktop screenshot picker. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
+Drag over the frozen desktop in Snapture’s fullscreen picker and release to capture the region. Press Esc to cancel. When the desktop image spans several monitors, the picker fits the entire image on one display. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
 
 Open a local PNG directly:
 
@@ -91,8 +93,8 @@ cargo run -- /path/to/image.png
 
 ## Linux desktop integration
 
-- Capture uses the XDG Screenshot portal. Install a portal backend that implements Screenshot for your desktop or compositor.
-- Snapture sends notifications through the freedesktop notification service. The desktop controls banner appearance, notification history, and Do Not Disturb. Some screenshot pickers also show their own capture confirmation.
+- Capture uses the XDG Screenshot portal. Install a portal backend that implements Screenshot for your desktop or compositor. If your desktop asks whether Snapture may take screenshots, choose **Allow** to open the region picker. Desktops that remember this choice open the picker directly on later captures.
+- Snapture sends notifications through the freedesktop notification service. The desktop controls banner appearance, notification history, and Do Not Disturb.
 - A windowless helper starts on the first capture and serves the clipboard and notification clicks on the session bus. Each click opens the corresponding saved file directly in Snapture, regardless of your default PNG viewer.
 - On desktops without notification actions, Snapture sends a passive confirmation. With notifications disabled or unavailable, the saved PNG and clipboard remain available.
 - OCR uses the bundled `models/text-detection.rten` and `models/text-recognition.rten` files from this repository.

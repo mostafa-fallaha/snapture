@@ -8,7 +8,7 @@ use image::RgbaImage;
 use url::Url;
 
 use crate::{
-    capture::{capture_screenshot, save_capture},
+    capture::{capture_screenshot, save_capture, select_region},
     error::{AppResult, SnaptureError},
     services::capture_session,
 };
@@ -43,8 +43,10 @@ pub fn launch_before_ui() -> AppResult<LaunchAction> {
                 .build()?;
             if request == LaunchRequest::CaptureService {
                 runtime.block_on(capture_session::serve())?;
-            } else {
-                runtime.block_on(capture_and_notify())?;
+            } else if let Some(source) = capture_screenshot(&runtime)?
+                && let Some(region) = select_region(&source)?
+            {
+                runtime.block_on(save_and_notify(&region))?;
             }
             Ok(LaunchAction::Exit)
         }
@@ -63,15 +65,14 @@ fn resolve_launch_request(args: Vec<OsString>) -> AppResult<LaunchRequest> {
     }
 }
 
-async fn capture_and_notify() -> AppResult<()> {
-    let Some(source) = capture_screenshot().await? else {
-        return Ok(());
-    };
-    match save_capture(&source) {
+async fn save_and_notify(region: &RgbaImage) -> AppResult<()> {
+    match save_capture(region) {
         Ok(path) => capture_session::publish(&file_uri_from_path(&path)?, true).await?,
         Err(error) => {
-            // The portal file can still be copied if the Pictures directory is unwritable.
-            capture_session::publish(&file_uri_from_path(&source)?, false).await?;
+            // The selected region can still be copied if the Pictures directory is unwritable.
+            let temp = tempfile::Builder::new().suffix(".png").tempfile()?;
+            region.save_with_format(temp.path(), image::ImageFormat::Png)?;
+            capture_session::publish(&file_uri_from_path(temp.path())?, false).await?;
             return Err(error);
         }
     }

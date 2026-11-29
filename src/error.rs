@@ -10,6 +10,8 @@ pub enum SnaptureError {
     Image(#[from] image::ImageError),
     #[error(transparent)]
     Portal(#[from] ashpd::Error),
+    #[error("The desktop did not authorize or complete the screenshot. Check Snapture’s screenshot permission in desktop settings.{}", .0.as_ref().map(|e| format!(" Portal app registration: {e}")).unwrap_or_default())]
+    ScreenshotRefused(Option<zbus::Error>),
     #[error("clipboard operation failed: {0}")]
     Clipboard(String),
     #[error("invalid file URI: {0}")]
