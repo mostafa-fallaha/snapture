@@ -98,7 +98,7 @@ cargo run -- /path/to/image.png
 - A windowless helper starts on the first capture and serves the clipboard and notification clicks on the session bus. Each click opens the corresponding saved file directly in Snapture, regardless of your default PNG viewer.
 - On desktops without notification actions, Snapture sends a passive confirmation. With notifications disabled or unavailable, the saved PNG and clipboard remain available.
 - OCR uses the bundled `models/text-detection.rten` and `models/text-recognition.rten` files from this repository.
-- Save uses a `zenity` save dialog on Linux, initialized from the suggested path shown in the left toolbar.
+- Use **Choose folder…** in the left toolbar to pick a save directory. **Save PNG** opens the desktop file chooser in that folder with the current filename.
 - Clipboard image support depends on the Wayland clipboard stack on the host session.
 - Text export uses a system sans font discovered at runtime. If no system font is available, text export will fail until one is installed.
 
@@ -121,7 +121,7 @@ Example packages for GNOME Wayland on Arch Linux (use the screenshot portal back
 
 ```bash
 sudo pacman -S --needed base-devel xdg-desktop-portal xdg-desktop-portal-gnome pipewire \
-  ttf-dejavu wayland libxkbcommon zenity
+  ttf-dejavu wayland libxkbcommon
 ```
 
 ## Known Limitations

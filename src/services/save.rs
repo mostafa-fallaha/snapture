@@ -1,36 +1,74 @@
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
+use std::path::{Path, PathBuf};
+
+use ashpd::desktop::{
+    ResponseError,
+    file_chooser::{FileFilter, SelectedFiles},
 };
 
-use crate::{editor::document::Document, error::AppResult};
+use crate::{
+    editor::document::Document,
+    error::{AppResult, SnaptureError},
+};
 
-pub fn choose_save_path(default_path: impl AsRef<Path>) -> AppResult<Option<PathBuf>> {
-    let default_path = default_path.as_ref();
-    let output = Command::new("zenity")
-        .arg("--file-selection")
-        .arg("--save")
-        .arg("--confirm-overwrite")
-        .arg("--title=Save Image")
-        .arg(format!("--filename={}", default_path.display()))
-        .output()?;
+#[derive(Clone, Copy)]
+pub enum SaveDialog {
+    File,
+    Folder,
+}
 
-    if output.status.success() {
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if selected.is_empty() {
-            return Ok(None);
-        }
-
-        return Ok(Some(ensure_png_extension(PathBuf::from(selected))));
+impl SaveDialog {
+    pub fn choose(self, default_path: &Path) -> AppResult<Option<PathBuf>> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(self.request(default_path))
     }
 
-    match output.status.code() {
-        Some(1) => Ok(None),
-        Some(code) => Err(std::io::Error::other(format!(
-            "zenity save dialog failed with exit code {code}"
-        ))
-        .into()),
-        None => Err(std::io::Error::other("zenity save dialog terminated unexpectedly").into()),
+    async fn request(self, default_path: &Path) -> AppResult<Option<PathBuf>> {
+        let folder = default_path.parent();
+        let connection = zbus::Connection::session()
+            .await
+            .map_err(ashpd::Error::from)?;
+        let result = match self {
+            Self::Folder => {
+                SelectedFiles::open_file()
+                    .connection(Some(connection))
+                    .title("Choose save folder")
+                    .directory(true)
+                    .current_folder::<&Path>(folder)?
+                    .send()
+                    .await
+            }
+            Self::File => {
+                SelectedFiles::save_file()
+                    .connection(Some(connection))
+                    .title("Save PNG")
+                    .current_folder::<&Path>(folder)?
+                    .current_name(default_path.file_name().and_then(|name| name.to_str()))
+                    .filter(FileFilter::new("PNG image").mimetype("image/png"))
+                    .send()
+                    .await
+            }
+        };
+        let files = match result.and_then(|request| request.response()) {
+            Ok(files) => files,
+            Err(
+                ashpd::Error::Response(ResponseError::Cancelled)
+                | ashpd::Error::Portal(ashpd::PortalError::Cancelled(_)),
+            ) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let uri = files
+            .uris()
+            .first()
+            .ok_or_else(|| SnaptureError::Message("No location selected".into()))?;
+        let path = url::Url::parse(uri.as_str())?
+            .to_file_path()
+            .map_err(|_| SnaptureError::InvalidUri(uri.to_string()))?;
+        Ok(Some(match self {
+            Self::Folder => path,
+            Self::File => ensure_png_extension(path),
+        }))
     }
 }
 

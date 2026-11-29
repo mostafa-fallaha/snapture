@@ -18,7 +18,10 @@ use crate::{
         overlay::{CropOverlay, OverlayObject, TextAlignment},
         types::{FillStyle, ImagePoint, ImageRect, RgbaColor, ShapeStyle, StrokeStyle, TextStyle},
     },
-    services::{clipboard, ocr, save},
+    services::{
+        clipboard, ocr,
+        save::{self, SaveDialog},
+    },
     tools::{self, DraftOverlay, ToolKind},
     ui::{icons::Icon, theme, toolbar, topbar},
 };
@@ -37,12 +40,8 @@ struct PendingTextExtraction {
 }
 
 struct PendingSave {
-    receiver: Receiver<Result<SaveOutcome, String>>,
-}
-
-enum SaveOutcome {
-    Saved(PathBuf),
-    Cancelled,
+    dialog: SaveDialog,
+    receiver: Receiver<Result<Option<PathBuf>, String>>,
 }
 
 pub struct SnaptureApp {
@@ -72,7 +71,7 @@ pub struct SnaptureApp {
     pending_text_extraction: Option<PendingTextExtraction>,
     pending_save: Option<PendingSave>,
     document_name: String,
-    save_path: String,
+    save_path: PathBuf,
     canvas_state: CanvasState,
     status: String,
 }
@@ -92,7 +91,6 @@ impl SnaptureApp {
         } = initial_image;
         let document = Document::from_image(image, source_uri);
         let history = HistoryManager::new(config.history_limit);
-        let save_path = initial_save_path.display().to_string();
         let shape_fill = FillStyle {
             enabled: false,
             color: config.default_color,
@@ -128,7 +126,7 @@ impl SnaptureApp {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Screenshot".into()),
-            save_path,
+            save_path: initial_save_path,
             canvas_state: CanvasState::default(),
             status: Self::tool_status_message(ToolKind::Pen).into(),
         };
@@ -367,28 +365,31 @@ impl SnaptureApp {
         }
     }
 
-    fn save_document(&mut self) {
+    fn open_save_dialog(&mut self, dialog: SaveDialog) {
         if self.pending_save.is_some() {
-            self.set_status("A save is already in progress.");
             return;
         }
 
-        let default_path = PathBuf::from(&self.save_path);
-        let document = self.document.clone();
+        let default_path = self.save_path.clone();
         let (sender, receiver) = mpsc::channel();
+        let document = matches!(dialog, SaveDialog::File).then(|| self.document.clone());
         thread::spawn(move || {
-            let result = match save::choose_save_path(default_path) {
-                Ok(Some(path)) => save::save_document_png(&document, &path)
-                    .map(SaveOutcome::Saved)
-                    .map_err(|error| error.to_string()),
-                Ok(None) => Ok(SaveOutcome::Cancelled),
-                Err(error) => Err(error.to_string()),
-            };
-            let _ = sender.send(result);
+            let result =
+                dialog
+                    .choose(&default_path)
+                    .and_then(|selected| match (document, selected) {
+                        (Some(document), Some(path)) => {
+                            save::save_document_png(&document, path).map(Some)
+                        }
+                        (_, selected) => Ok(selected),
+                    });
+            let _ = sender.send(result.map_err(|error| error.to_string()));
         });
-
-        self.pending_save = Some(PendingSave { receiver });
-        self.set_status("Choose a save location in the file dialog...");
+        self.set_status(match dialog {
+            SaveDialog::File => "Choose a save location in the file dialog…",
+            SaveDialog::Folder => "Choose a folder for this image.",
+        });
+        self.pending_save = Some(PendingSave { dialog, receiver });
     }
 
     fn copy_document(&mut self) {
@@ -436,13 +437,22 @@ impl SnaptureApp {
         };
 
         match pending.receiver.try_recv() {
-            Ok(Ok(SaveOutcome::Saved(path))) => {
-                self.save_path = path.display().to_string();
-                self.set_status(format!("Saved {}", path.display()));
-            }
-            Ok(Ok(SaveOutcome::Cancelled)) => {
-                self.set_status("Save cancelled.");
-            }
+            Ok(Ok(Some(path))) => match pending.dialog {
+                SaveDialog::File => {
+                    self.set_status(format!("Saved {}", path.display()));
+                    self.save_path = path;
+                }
+                SaveDialog::Folder => {
+                    if let Some(name) = self.save_path.file_name() {
+                        self.save_path = path.join(name);
+                    }
+                    self.set_status(format!("Save folder set to {}", path.display()));
+                }
+            },
+            Ok(Ok(None)) => self.set_status(match pending.dialog {
+                SaveDialog::File => "Save cancelled.",
+                SaveDialog::Folder => "Folder selection cancelled.",
+            }),
             Ok(Err(error)) => {
                 self.set_status(format!("Save dialog failed: {error}"));
             }
@@ -794,7 +804,7 @@ impl SnaptureApp {
             self.redo(ctx);
         }
         if ctx.input_mut(|input| input.consume_shortcut(&save_shortcut)) {
-            self.save_document();
+            self.open_save_dialog(SaveDialog::File);
         }
         if global_copy_shortcut_enabled
             && ctx.input_mut(|input| {
@@ -858,7 +868,7 @@ impl eframe::App for SnaptureApp {
                 );
 
                 if output.save_clicked {
-                    self.save_document();
+                    self.open_save_dialog(SaveDialog::File);
                 }
                 if output.copy_clicked {
                     self.copy_document();
@@ -900,16 +910,22 @@ impl eframe::App for SnaptureApp {
                         ui.separator();
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new("Suggested save path")
+                            RichText::new("Save folder")
                                 .size(12.0)
                                 .color(theme::TEXT_MUTED),
                         );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.save_path)
-                                .desired_width(f32::INFINITY)
-                                .margin(egui::Margin::symmetric(8, 7))
-                                .hint_text("Choose a save location"),
-                        );
+                        let folder = self.save_path.parent().unwrap_or(std::path::Path::new("."));
+                        ui.add(egui::Label::new(folder.to_string_lossy()).truncate())
+                            .on_hover_text(folder.display().to_string());
+                        if ui
+                            .add_enabled(
+                                self.pending_save.is_none(),
+                                egui::Button::new("Choose folder…"),
+                            )
+                            .clicked()
+                        {
+                            self.open_save_dialog(SaveDialog::Folder);
+                        }
                     });
                 let selected_overlay = self
                     .selected_overlay

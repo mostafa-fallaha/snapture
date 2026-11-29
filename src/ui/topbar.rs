@@ -19,7 +19,7 @@ pub fn show(
     can_undo: bool,
     can_redo: bool,
     extracting: bool,
-    saving: bool,
+    save_dialog_open: bool,
 ) -> TopbarOutput {
     let mut output = TopbarOutput::default();
     ui.horizontal(|ui| {
@@ -46,15 +46,10 @@ pub fn show(
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             output.save_clicked = ui
-                .add_enabled_ui(!saving, |ui| {
+                .add_enabled_ui(!save_dialog_open, |ui| {
                     theme::primary(ui);
                     Icon::Save
-                        .button(
-                            ui,
-                            if saving { "Saving…" } else { "Save PNG" },
-                            105.0,
-                            false,
-                        )
+                        .button(ui, "Save PNG", 105.0, false)
                         .on_hover_text("Save PNG (Ctrl+S)")
                         .clicked()
                 })
