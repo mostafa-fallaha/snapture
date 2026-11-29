@@ -199,18 +199,11 @@ pub fn show(
         }
     }
 
-    painter.rect_filled(response.rect, 12.0, theme::APP_BG);
-    painter.rect_stroke(
-        response.rect.shrink(0.5),
-        12.0,
-        Stroke::new(1.0, theme::BORDER),
-        egui::StrokeKind::Inside,
-    );
-
     let image_size = document.image_size();
     let image_size_vec = vec2(image_size[0] as f32, image_size[1] as f32);
-    let fit_scale = (response.rect.width() / image_size_vec.x)
-        .min(response.rect.height() / image_size_vec.y)
+    let fit_area = (response.rect.size() - vec2(40.0, 40.0)).max(vec2(1.0, 1.0));
+    let fit_scale = (fit_area.x / image_size_vec.x)
+        .min(fit_area.y / image_size_vec.y)
         .min(1.0);
     let scale = fit_scale * state.zoom.max(0.01);
     let scaled_size = image_size_vec * scale;
@@ -226,15 +219,31 @@ pub fn show(
         image_size,
     };
 
-    let image_frame = image_rect.expand(8.0);
-    painter.rect_filled(image_frame, 10.0, theme::PANEL_BG);
+    painter.rect_filled(response.rect, 8.0, theme::INPUT_BG);
+    let mut y = response.rect.top() + 10.0;
+    while y < response.rect.bottom() - 3.0 {
+        let mut x = response.rect.left() + 10.0;
+        while x < response.rect.right() - 3.0 {
+            if !image_rect.contains(pos2(x, y)) {
+                painter.circle_filled(pos2(x, y), 0.85, theme::GRID);
+            }
+            x += 18.0;
+        }
+        y += 18.0;
+    }
     painter.rect_stroke(
-        image_frame,
-        10.0,
-        Stroke::new(1.0, theme::BORDER),
+        response.rect,
+        8.0,
+        Stroke::new(1.0_f32, theme::BORDER),
         egui::StrokeKind::Inside,
     );
-    painter.rect_filled(image_rect, 4.0, Color32::from_gray(10));
+    painter.rect_filled(
+        image_rect.translate(vec2(0.0, 4.0)).expand(3.0),
+        4.0,
+        Color32::from_black_alpha(65),
+    );
+    painter.rect_filled(image_rect.expand(1.0), 1.0, theme::BORDER_STRONG);
+    painter.rect_filled(image_rect, 0.0, Color32::from_gray(10));
 
     if let Some(texture) = texture {
         painter.image(
@@ -253,8 +262,9 @@ pub fn show(
         );
     }
 
+    let image_painter = painter.with_clip_rect(image_rect);
     for overlay in document.overlays() {
-        paint_overlay(&painter, transform, overlay, false);
+        paint_overlay(&image_painter, transform, overlay, false);
     }
 
     for overlay in preview_overlays {
@@ -720,7 +730,7 @@ fn paint_selection_overlay(painter: &egui::Painter, transform: ScreenTransform, 
     painter.rect_stroke(
         screen_rect,
         4.0,
-        Stroke::new(2.0, border_color),
+        Stroke::new(2.0_f32, border_color),
         egui::StrokeKind::Inside,
     );
 
@@ -736,14 +746,14 @@ fn paint_pending_text_anchor(painter: &egui::Painter, anchor: Pos2) {
         5.0,
         Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 48),
     );
-    painter.circle_stroke(anchor, 5.0, Stroke::new(1.5, color));
+    painter.circle_stroke(anchor, 5.0, Stroke::new(1.5_f32, color));
     painter.line_segment(
         [anchor + vec2(-8.0, 0.0), anchor + vec2(8.0, 0.0)],
-        Stroke::new(1.0, color),
+        Stroke::new(1.0_f32, color),
     );
     painter.line_segment(
         [anchor + vec2(0.0, -8.0), anchor + vec2(0.0, 8.0)],
-        Stroke::new(1.0, color),
+        Stroke::new(1.0_f32, color),
     );
 }
 
@@ -849,7 +859,7 @@ fn paint_crop_overlay(
     painter.rect_stroke(
         screen_rect,
         4.0,
-        Stroke::new(if preview { 3.0 } else { 2.0 }, border_color),
+        Stroke::new(if preview { 3.0_f32 } else { 2.0_f32 }, border_color),
         egui::StrokeKind::Inside,
     );
 
@@ -868,7 +878,7 @@ fn paint_handle(painter: &egui::Painter, center: Pos2, border_color: Color32) {
     painter.rect_stroke(
         handle_rect,
         3.0,
-        Stroke::new(1.5, border_color),
+        Stroke::new(1.5_f32, border_color),
         egui::StrokeKind::Inside,
     );
 }
@@ -894,7 +904,7 @@ fn paint_crop_size_badge(
     painter.rect_stroke(
         badge_rect,
         6.0,
-        Stroke::new(1.0, border_color),
+        Stroke::new(1.0_f32, border_color),
         egui::StrokeKind::Inside,
     );
     painter.galley(badge_rect.min + vec2(6.0, 4.0), galley, theme::TEXT);

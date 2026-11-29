@@ -1,9 +1,12 @@
 use std::{cell::Cell, path::Path, rc::Rc};
 
-use eframe::egui::{self, Align2, Color32, Event, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Event, PointerButton, Pos2, Rect, pos2, vec2};
 use image::RgbaImage;
 
-use crate::error::{AppResult, SnaptureError};
+use crate::{
+    error::{AppResult, SnaptureError},
+    ui::{icons::Icon, theme},
+};
 
 pub fn select_region(source: &Path) -> AppResult<Option<RgbaImage>> {
     let image = image::ImageReader::open(source)?
@@ -135,7 +138,7 @@ impl eframe::App for Picker {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
                 }
-                if let Some(start) = self.anchor
+                let instruction = if let Some(start) = self.anchor
                     && let Some(end) = ctx.pointer_latest_pos()
                 {
                     let selection = Rect::from_two_pos(start, frame.clamp(end));
@@ -148,24 +151,41 @@ impl eframe::App for Picker {
                     painter.rect_stroke(
                         selection,
                         0.,
-                        (1.5, Color32::WHITE),
+                        (1.5_f32, theme::ACCENT),
                         egui::StrokeKind::Inside,
                     );
+                    pixel_region(frame, start, end, size)
+                        .map(|(_, _, w, h)| format!("{w} × {h} px    ·    Release to capture"))
+                        .unwrap_or_else(|| "Drag to select a region".into())
                 } else {
-                    let center = screen.center_top() + vec2(0., 38.);
-                    let text = painter.layout_no_wrap(
-                        "Drag to capture   ·   Esc to cancel".into(),
-                        egui::FontId::proportional(15.),
-                        Color32::WHITE,
-                    );
-                    let label = Align2::CENTER_CENTER.anchor_size(center, text.size());
-                    painter.rect_filled(
-                        label.expand2(Vec2::new(14., 8.)),
-                        6.,
-                        Color32::from_black_alpha(220),
-                    );
-                    painter.galley(label.min, text, Color32::WHITE);
-                }
+                    "Drag to capture    ·    Esc to cancel".into()
+                };
+                let text = painter.layout_no_wrap(
+                    instruction,
+                    egui::FontId::proportional(14.0),
+                    theme::TEXT,
+                );
+                let badge = Align2::CENTER_TOP.anchor_size(
+                    screen.center_top() + vec2(0.0, 20.0),
+                    text.size() + vec2(52.0, 18.0),
+                );
+                painter.rect_filled(badge, 12.0, theme::PANEL_BG);
+                painter.rect_stroke(
+                    badge,
+                    12.0,
+                    (1.0_f32, theme::BORDER_STRONG),
+                    egui::StrokeKind::Inside,
+                );
+                let mark = Rect::from_center_size(
+                    pos2(badge.left() + 20.0, badge.center().y),
+                    vec2(20.0, 20.0),
+                );
+                Icon::Capture.paint(painter, mark, theme::ACCENT);
+                painter.galley(
+                    pos2(badge.left() + 38.0, badge.center().y - text.size().y * 0.5),
+                    text,
+                    theme::TEXT,
+                );
             });
     }
 }

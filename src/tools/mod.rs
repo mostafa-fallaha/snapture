@@ -45,8 +45,8 @@ impl ToolKind {
         match self {
             Self::Select => "Select",
             Self::Pen => "Pen",
-            Self::Highlighter => "Highlight",
-            Self::Rectangle => "Rect",
+            Self::Highlighter => "Highlighter",
+            Self::Rectangle => "Rectangle",
             Self::Circle => "Circle",
             Self::Arrow => "Arrow",
             Self::Text => "Text",

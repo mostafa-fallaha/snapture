@@ -6,8 +6,8 @@ use std::{
 };
 
 use eframe::egui::{
-    self, Button, CentralPanel, Context, CornerRadius, Key, KeyboardShortcut, Modifiers, RichText,
-    SidePanel, Stroke, TopBottomPanel,
+    self, CentralPanel, Context, Key, KeyboardShortcut, Modifiers, RichText, SidePanel,
+    TopBottomPanel,
 };
 
 use crate::{
@@ -20,7 +20,7 @@ use crate::{
     },
     services::{clipboard, ocr, save},
     tools::{self, DraftOverlay, ToolKind},
-    ui::{theme, toolbar, topbar},
+    ui::{icons::Icon, theme, toolbar, topbar},
 };
 
 const HIGHLIGHTER_ALPHA: u8 = 112;
@@ -71,6 +71,7 @@ pub struct SnaptureApp {
     extracted_text_window_open: bool,
     pending_text_extraction: Option<PendingTextExtraction>,
     pending_save: Option<PendingSave>,
+    document_name: String,
     save_path: String,
     canvas_state: CanvasState,
     status: String,
@@ -123,9 +124,13 @@ impl SnaptureApp {
             extracted_text_window_open: false,
             pending_text_extraction: None,
             pending_save: None,
+            document_name: initial_save_path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Screenshot".into()),
             save_path,
             canvas_state: CanvasState::default(),
-            status: format!("Image loaded. {}", Self::tool_status_message(ToolKind::Pen)),
+            status: Self::tool_status_message(ToolKind::Pen).into(),
         };
 
         app.stroke_color = app.config.default_color;
@@ -229,23 +234,19 @@ impl SnaptureApp {
     fn tool_status_message(tool: ToolKind) -> &'static str {
         match tool {
             ToolKind::Select => {
-                "Select active. Click an object to select it, drag inside to move it, or drag a handle to resize it."
+                "Click an annotation to select it. Drag to move it or use its handles to resize."
             }
-            ToolKind::Pen => "Pen active. Drag on the image to draw.",
-            ToolKind::Highlighter => {
-                "Highlighter active. Drag on the image to lay down translucent strokes; increase thickness for broader highlights."
+            ToolKind::Pen => "Drag on the image to draw a stroke.",
+            ToolKind::Highlighter => "Drag across the image to highlight an area.",
+            ToolKind::Rectangle => {
+                "Drag from one corner to the opposite corner to draw a rectangle."
             }
-            ToolKind::Rectangle => "Rectangle active. Drag on the image to place a box.",
-            ToolKind::Circle => {
-                "Circle active. Drag from one edge of the circle to the opposite edge."
-            }
-            ToolKind::Arrow => "Arrow active. Drag on the image to place an arrow.",
+            ToolKind::Circle => "Drag from one edge to the opposite edge to draw a circle.",
+            ToolKind::Arrow => "Drag from the tail to the tip of the arrow.",
             ToolKind::Text => {
-                "Text active. Click the image to place a text anchor, type directly on the image, press Enter to apply, or press Shift+Enter for a new line."
+                "Click to place text. Press Enter to apply or Shift+Enter for a new line."
             }
-            ToolKind::Crop => {
-                "Crop active. Resize or move the crop box, then press Enter to commit or Esc to cancel."
-            }
+            ToolKind::Crop => "Move or resize the crop box. Press Enter to apply or Esc to cancel.",
         }
     }
 
@@ -513,21 +514,6 @@ impl SnaptureApp {
                         .size(11.5)
                         .color(theme::TEXT_MUTED),
                 );
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !self.extracted_text.trim().is_empty(),
-                            Button::new(RichText::new("Copy Text").strong())
-                                .fill(theme::ACCENT)
-                                .stroke(Stroke::new(1.0, theme::ACCENT_HOVER))
-                                .corner_radius(CornerRadius::same(8)),
-                        )
-                        .clicked()
-                    {
-                        copy_clicked = true;
-                    }
-                });
-
                 if self.extracted_text.trim().is_empty() {
                     ui.label("No text was detected in the selected image area.");
                 }
@@ -538,6 +524,16 @@ impl SnaptureApp {
                         .desired_width(f32::INFINITY)
                         .hint_text("Extracted text will appear here"),
                 );
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        copy_clicked = ui
+                            .add_enabled_ui(!self.extracted_text.trim().is_empty(), |ui| {
+                                theme::primary(ui);
+                                Icon::Copy.button(ui, "Copy text", 0.0, false).clicked()
+                            })
+                            .inner;
+                    });
+                });
             });
 
         self.extracted_text_window_open = window_open;
@@ -859,7 +855,6 @@ impl eframe::App for SnaptureApp {
                     self.history.can_redo(),
                     self.pending_text_extraction.is_some(),
                     self.pending_save.is_some(),
-                    &self.status,
                 );
 
                 if output.save_clicked {
@@ -877,16 +872,45 @@ impl eframe::App for SnaptureApp {
                 if output.redo_clicked {
                     self.redo(ctx);
                 }
-                if output.fit_clicked {
-                    self.canvas_state.reset_view();
-                }
+            });
+
+        TopBottomPanel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::PANEL_BG)
+                    .inner_margin(egui::Margin::symmetric(18, 5)),
+            )
+            .show(ctx, |ui| {
+                topbar::status(
+                    ui,
+                    &self.status,
+                    self.pending_save.is_some() || self.pending_text_extraction.is_some(),
+                    self.document.overlays().len(),
+                );
             });
 
         SidePanel::left("toolbar")
             .frame(theme::sidebar_frame())
             .resizable(false)
-            .default_width(260.0)
+            .exact_width(274.0)
             .show(ctx, |ui| {
+                TopBottomPanel::bottom("export-path")
+                    .frame(egui::Frame::NONE)
+                    .show_inside(ui, |ui| {
+                        ui.separator();
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Suggested save path")
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.save_path)
+                                .desired_width(f32::INFINITY)
+                                .margin(egui::Margin::symmetric(8, 7))
+                                .hint_text("Choose a save location"),
+                        );
+                    });
                 let selected_overlay = self
                     .selected_overlay
                     .and_then(|index| self.document.overlays().get(index));
@@ -911,10 +935,6 @@ impl eframe::App for SnaptureApp {
                             &mut self.highlighter_thickness,
                             &mut self.highlighter_alpha,
                             &mut self.text_size,
-                            &mut self.save_path,
-                            &mut self.canvas_state.zoom,
-                            self.config.min_zoom,
-                            self.config.max_zoom,
                             selected_overlay,
                             self.pending_crop.is_some(),
                         )
@@ -945,6 +965,16 @@ impl eframe::App for SnaptureApp {
         CentralPanel::default()
             .frame(theme::central_frame())
             .show(ctx, |ui| {
+                if topbar::document_bar(
+                    ui,
+                    &self.document_name,
+                    self.document.image_size(),
+                    &mut self.canvas_state.zoom,
+                    self.config.min_zoom..=self.config.max_zoom,
+                ) {
+                    self.canvas_state.reset_view();
+                }
+                ui.add_space(4.0);
                 let preview_overlays = self.preview_overlays();
                 let pending_text_style = self.current_text_style();
                 let output = canvas::show(
