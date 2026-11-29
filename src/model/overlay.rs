@@ -1,4 +1,4 @@
-use crate::model::types::{ImagePoint, ImageRect, StrokeStyle, TextStyle};
+use crate::model::types::{ImagePoint, ImageRect, ShapeStyle, StrokeStyle, TextStyle};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PenStrokeOverlay {
@@ -9,14 +9,14 @@ pub struct PenStrokeOverlay {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RectangleOverlay {
     pub rect: ImageRect,
-    pub style: StrokeStyle,
+    pub style: ShapeStyle,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CircleOverlay {
     pub center: ImagePoint,
     pub radius: f32,
-    pub style: StrokeStyle,
+    pub style: ShapeStyle,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +55,22 @@ pub enum OverlayObject {
 }
 
 impl OverlayObject {
+    pub fn shape_style(&self) -> Option<&ShapeStyle> {
+        match self {
+            Self::Rectangle(rectangle) => Some(&rectangle.style),
+            Self::Circle(circle) => Some(&circle.style),
+            _ => None,
+        }
+    }
+
+    pub fn shape_style_mut(&mut self) -> Option<&mut ShapeStyle> {
+        match self {
+            Self::Rectangle(rectangle) => Some(&mut rectangle.style),
+            Self::Circle(circle) => Some(&mut circle.style),
+            _ => None,
+        }
+    }
+
     pub fn bounds(&self) -> ImageRect {
         match self {
             Self::Pen(stroke) => bounds_from_points(&stroke.points, stroke.style.thickness),
@@ -150,10 +166,7 @@ impl OverlayObject {
                     map_point_between_rects(rectangle.rect.min, from_bounds, to_bounds),
                     map_point_between_rects(rectangle.rect.max, from_bounds, to_bounds),
                 ),
-                style: StrokeStyle {
-                    color: rectangle.style.color,
-                    thickness: (rectangle.style.thickness * uniform_scale).max(1.0),
-                },
+                style: scaled_shape_style(&rectangle.style, uniform_scale),
             }),
             Self::Circle(circle) => Self::Circle(CircleOverlay {
                 center: ImagePoint::new(
@@ -161,10 +174,7 @@ impl OverlayObject {
                     to_bounds.min.y + to_bounds.height() * 0.5,
                 ),
                 radius: ((to_bounds.width() + to_bounds.height()) * 0.25).max(0.5),
-                style: StrokeStyle {
-                    color: circle.style.color,
-                    thickness: (circle.style.thickness * uniform_scale).max(1.0),
-                },
+                style: scaled_shape_style(&circle.style, uniform_scale),
             }),
             Self::Arrow(arrow) => Self::Arrow(ArrowOverlay {
                 start: map_point_between_rects(arrow.start, from_bounds, to_bounds),
@@ -190,6 +200,16 @@ impl OverlayObject {
                 ),
             }),
         }
+    }
+}
+
+fn scaled_shape_style(style: &ShapeStyle, scale: f32) -> ShapeStyle {
+    ShapeStyle {
+        stroke: StrokeStyle::new(
+            style.stroke.color,
+            (style.stroke.thickness * scale).max(1.0),
+        ),
+        fill: style.fill,
     }
 }
 

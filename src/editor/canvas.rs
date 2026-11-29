@@ -633,23 +633,33 @@ fn paint_overlay(
             }
         }
         OverlayObject::Rectangle(rectangle) => {
-            painter.rect_stroke(
+            painter.rect(
                 transform.image_rect_to_screen(rectangle.rect),
                 0.0,
+                rectangle
+                    .style
+                    .fill
+                    .visible_color()
+                    .map_or(Color32::TRANSPARENT, |color| color.to_egui()),
                 Stroke::new(
-                    (rectangle.style.thickness * transform.scale).max(1.0),
-                    rectangle.style.color.to_egui(),
+                    (rectangle.style.stroke.thickness * transform.scale).max(1.0),
+                    rectangle.style.stroke.color.to_egui(),
                 ),
                 egui::StrokeKind::Inside,
             );
         }
         OverlayObject::Circle(circle) => {
-            painter.circle_stroke(
+            painter.circle(
                 transform.image_to_screen(circle.center),
                 circle.radius * transform.scale,
+                circle
+                    .style
+                    .fill
+                    .visible_color()
+                    .map_or(Color32::TRANSPARENT, |color| color.to_egui()),
                 Stroke::new(
-                    (circle.style.thickness * transform.scale).max(1.0),
-                    circle.style.color.to_egui(),
+                    (circle.style.stroke.thickness * transform.scale).max(1.0),
+                    circle.style.stroke.color.to_egui(),
                 ),
             );
         }

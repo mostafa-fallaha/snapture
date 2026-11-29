@@ -9,7 +9,7 @@ pub mod text;
 use crate::{
     model::{
         overlay::{CropOverlay, OverlayObject},
-        types::{ImagePoint, StrokeStyle},
+        types::{FillStyle, ImagePoint, ShapeStyle, StrokeStyle},
     },
     tools::{
         arrow::ArrowDraft, circle::CircleDraft, crop::CropDraft, highlighter::HighlighterDraft,
@@ -100,16 +100,27 @@ impl DraftOverlay {
     }
 }
 
-pub fn begin_drag(tool: ToolKind, start: ImagePoint, style: StrokeStyle) -> Option<DraftOverlay> {
+pub fn begin_drag(
+    tool: ToolKind,
+    start: ImagePoint,
+    stroke: StrokeStyle,
+    fill: FillStyle,
+) -> Option<DraftOverlay> {
     match tool {
         ToolKind::Select => None,
-        ToolKind::Pen => Some(DraftOverlay::Pen(PenDraft::new(start, style))),
+        ToolKind::Pen => Some(DraftOverlay::Pen(PenDraft::new(start, stroke))),
         ToolKind::Highlighter => Some(DraftOverlay::Highlighter(HighlighterDraft::new(
-            start, style,
+            start, stroke,
         ))),
-        ToolKind::Rectangle => Some(DraftOverlay::Rectangle(RectangleDraft::new(start, style))),
-        ToolKind::Circle => Some(DraftOverlay::Circle(CircleDraft::new(start, style))),
-        ToolKind::Arrow => Some(DraftOverlay::Arrow(ArrowDraft::new(start, style))),
+        ToolKind::Rectangle => Some(DraftOverlay::Rectangle(RectangleDraft::new(
+            start,
+            ShapeStyle { stroke, fill },
+        ))),
+        ToolKind::Circle => Some(DraftOverlay::Circle(CircleDraft::new(
+            start,
+            ShapeStyle { stroke, fill },
+        ))),
+        ToolKind::Arrow => Some(DraftOverlay::Arrow(ArrowDraft::new(start, stroke))),
         ToolKind::Crop => Some(DraftOverlay::Crop(CropDraft::new(start))),
         ToolKind::Text => None,
     }

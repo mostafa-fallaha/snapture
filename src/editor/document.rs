@@ -2,7 +2,7 @@ use std::{f32::consts::PI, fs, path::Path};
 
 use ab_glyph::FontArc;
 use fontdb::{Database, Family, Query, Source};
-use image::{Pixel, RgbaImage, imageops};
+use image::{GrayImage, Luma, Pixel, RgbaImage, imageops};
 use imageproc::{
     drawing::{
         draw_antialiased_line_segment_mut, draw_antialiased_polygon_mut, draw_text_mut, text_size,
@@ -18,7 +18,7 @@ use crate::{
             ArrowOverlay, CircleOverlay, OverlayObject, PenStrokeOverlay, RectangleOverlay,
             TextOverlay,
         },
-        types::{ImagePoint, ImageRect},
+        types::{ImagePoint, ImageRect, RgbaColor},
     },
 };
 
@@ -250,12 +250,19 @@ fn render_pen(image: &mut RgbaImage, stroke: &PenStrokeOverlay, scale: f32) {
 
 fn render_rectangle(image: &mut RgbaImage, rectangle: &RectangleOverlay, scale: f32) {
     let rect = scale_rect(rectangle.rect.normalized(), scale);
-    let color = rectangle.style.color.to_image();
-    let thickness = rectangle.style.thickness * scale;
+    let color = rectangle.style.stroke.color.to_image();
+    let thickness = rectangle.style.stroke.thickness * scale;
     let top_left = rect.min;
     let top_right = ImagePoint::new(rect.max.x, rect.min.y);
     let bottom_left = ImagePoint::new(rect.min.x, rect.max.y);
     let bottom_right = rect.max;
+
+    if let Some(fill) = rectangle.style.fill.visible_color() {
+        let corners = [top_left, top_right, bottom_right, bottom_left].map(raster_point);
+        if corners[0].x < corners[2].x && corners[0].y < corners[2].y {
+            render_fill(image, &corners, fill);
+        }
+    }
 
     draw_thick_segment(image, top_left, top_right, color, thickness);
     draw_thick_segment(image, top_right, bottom_right, color, thickness);
@@ -266,8 +273,8 @@ fn render_rectangle(image: &mut RgbaImage, rectangle: &RectangleOverlay, scale: 
 fn render_circle(image: &mut RgbaImage, circle: &CircleOverlay, scale: f32) {
     let center = scale_point(circle.center, scale);
     let radius = circle.radius * scale;
-    let color = circle.style.color.to_image();
-    let thickness = circle.style.thickness * scale;
+    let color = circle.style.stroke.color.to_image();
+    let thickness = circle.style.stroke.thickness * scale;
     let segment_count = ((radius * 2.0 * PI).ceil() as usize).clamp(64, 720);
     let mut points = Vec::with_capacity(segment_count + 1);
 
@@ -279,7 +286,65 @@ fn render_circle(image: &mut RgbaImage, circle: &CircleOverlay, scale: f32) {
         ));
     }
 
+    if let Some(fill) = circle.style.fill.visible_color() {
+        let mut polygon: Vec<_> = points[..segment_count]
+            .iter()
+            .copied()
+            .map(raster_point)
+            .collect();
+        polygon.dedup();
+        if polygon.first() == polygon.last() {
+            polygon.pop();
+        }
+        if polygon.len() >= 3 {
+            render_fill(image, &polygon, fill);
+        }
+    }
+
     render_polyline(image, &points, color, thickness);
+}
+
+fn render_fill(image: &mut RgbaImage, polygon: &[Point<i32>], color: RgbaColor) {
+    if color.a == 255 {
+        draw_antialiased_polygon_mut(image, polygon, color.to_image(), interpolate);
+        return;
+    }
+
+    // Rasterize coverage first so pixels shared by the polygon and its edges are blended once.
+    let (mut left, mut top, mut right, mut bottom) =
+        (polygon[0].x, polygon[0].y, polygon[0].x, polygon[0].y);
+    for point in polygon {
+        left = left.min(point.x);
+        top = top.min(point.y);
+        right = right.max(point.x);
+        bottom = bottom.max(point.y);
+    }
+    let width = image.width() as i32;
+    let height = image.height() as i32;
+    let left = left.saturating_sub(1).clamp(0, width);
+    let top = top.saturating_sub(1).clamp(0, height);
+    let right = right.saturating_add(2).clamp(0, width);
+    let bottom = bottom.saturating_add(2).clamp(0, height);
+    if left >= right || top >= bottom {
+        return;
+    }
+
+    let local_polygon: Vec<_> = polygon
+        .iter()
+        .map(|point| Point::new(point.x - left, point.y - top))
+        .collect();
+    let mut mask = GrayImage::new((right - left) as u32, (bottom - top) as u32);
+    draw_antialiased_polygon_mut(&mut mask, &local_polygon, Luma([255]), interpolate);
+
+    let mut pixel = color.to_image();
+    for (x, y, coverage) in mask.enumerate_pixels() {
+        if coverage[0] > 0 {
+            pixel[3] = ((u16::from(color.a) * u16::from(coverage[0]) + 127) / 255) as u8;
+            image
+                .get_pixel_mut(x + left as u32, y + top as u32)
+                .blend(&pixel);
+        }
+    }
 }
 
 fn render_arrow(image: &mut RgbaImage, arrow: &ArrowOverlay, scale: f32) {
@@ -478,10 +543,14 @@ fn circle_polygon_points(center: ImagePoint, radius: f32) -> Vec<Point<i32>> {
 }
 
 fn point_on_circle(center: ImagePoint, radius: f32, angle: f32) -> Point<i32> {
-    Point::new(
-        (center.x + radius * angle.cos()).round() as i32,
-        (center.y + radius * angle.sin()).round() as i32,
-    )
+    raster_point(ImagePoint::new(
+        center.x + radius * angle.cos(),
+        center.y + radius * angle.sin(),
+    ))
+}
+
+fn raster_point(point: ImagePoint) -> Point<i32> {
+    Point::new(point.x.round() as i32, point.y.round() as i32)
 }
 
 fn push_unique_point(points: &mut Vec<Point<i32>>, point: Point<i32>) {
@@ -544,4 +613,87 @@ fn load_export_font() -> AppResult<FontArc> {
     };
 
     FontArc::try_from_vec(bytes).map_err(|_| SnaptureError::MissingFont)
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{Pixel, Rgba};
+
+    use super::{Document, ImagePoint, ImageRect, RgbaImage, render_overlay};
+    use crate::{
+        model::types::{FillStyle, RgbaColor, StrokeStyle},
+        tools::{self, ToolKind},
+    };
+
+    #[test]
+    fn shape_fills_render_in_layer_order_and_survive_crop() {
+        let background = Rgba([20, 25, 30, 255]);
+        let outline = RgbaColor::from_rgba(255, 255, 255, 255);
+        let green = RgbaColor::from_rgba(25, 180, 80, 255);
+        let blue = RgbaColor::from_rgba(35, 95, 235, 128);
+        let mut document = Document::from_image(RgbaImage::from_pixel(120, 80, background), None);
+
+        for (tool, start, end, color, enabled) in [
+            (ToolKind::Rectangle, (8.0, 8.0), (72.0, 72.0), green, true),
+            (ToolKind::Circle, (24.0, 40.0), (56.0, 40.0), blue, true),
+            (ToolKind::Rectangle, (80.0, 8.0), (112.0, 40.0), blue, false),
+        ] {
+            let fill = FillStyle { enabled, color };
+            let mut draft = tools::begin_drag(
+                tool,
+                ImagePoint::new(start.0, start.1),
+                StrokeStyle::new(outline, 8.0),
+                fill,
+            )
+            .unwrap();
+            draft.update(ImagePoint::new(end.0, end.1));
+            assert_eq!(draft.preview().shape_style().unwrap().fill, fill);
+            document.add_overlay(draft.finish().unwrap());
+        }
+
+        let mut overlap = green.to_image();
+        overlap.blend(&blue.to_image());
+        let flattened = document.render_flattened().unwrap();
+        let overlap_pixel = *flattened.get_pixel(40, 40);
+        for (actual, expected) in overlap_pixel.0.into_iter().zip(overlap.0) {
+            assert!(actual.abs_diff(expected) <= 1);
+        }
+        assert_eq!(*flattened.get_pixel(24, 20), green.to_image());
+        assert_eq!(*flattened.get_pixel(8, 40), outline.to_image());
+        assert_eq!(*flattened.get_pixel(96, 24), background);
+
+        document
+            .crop_to(ImageRect::from_points(
+                ImagePoint::new(28.0, 0.0),
+                ImagePoint::new(120.0, 80.0),
+            ))
+            .unwrap();
+        let cropped = document.render_flattened().unwrap();
+        assert_eq!(*cropped.get_pixel(12, 40), overlap_pixel);
+        assert_eq!(*cropped.get_pixel(4, 16), green.to_image());
+    }
+
+    #[test]
+    fn translucent_fill_blends_over_image_without_supersampling() {
+        let background = Rgba([24, 48, 72, 255]);
+        let color = RgbaColor::from_rgba(240, 120, 60, 64);
+        let mut draft = tools::begin_drag(
+            ToolKind::Rectangle,
+            ImagePoint::new(5.0, 5.0),
+            StrokeStyle::new(RgbaColor::default(), 4.0),
+            FillStyle {
+                enabled: true,
+                color,
+            },
+        )
+        .unwrap();
+        draft.update(ImagePoint::new(35.0, 35.0));
+
+        let mut image = RgbaImage::from_pixel(40, 40, background);
+        render_overlay(&mut image, &draft.finish().unwrap(), None, 1.0).unwrap();
+        let mut expected = background;
+        expected.blend(&color.to_image());
+        assert_eq!(*image.get_pixel(20, 20), expected);
+        assert_eq!(*image.get_pixel(0, 0), background);
+    }
 }

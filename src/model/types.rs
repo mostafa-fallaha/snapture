@@ -125,6 +125,24 @@ impl StrokeStyle {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ShapeStyle {
+    pub stroke: StrokeStyle,
+    pub fill: FillStyle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillStyle {
+    pub enabled: bool,
+    pub color: RgbaColor,
+}
+
+impl FillStyle {
+    pub fn visible_color(self) -> Option<RgbaColor> {
+        (self.enabled && self.color.a > 0).then_some(self.color)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     pub color: RgbaColor,
     pub size: f32,

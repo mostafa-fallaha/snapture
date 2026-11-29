@@ -2,7 +2,14 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Button, Color32, CornerRadius, RichText, Stroke, color_picker, vec2};
 
-use crate::{model::types::RgbaColor, tools::ToolKind, ui::theme};
+use crate::{
+    model::{
+        overlay::OverlayObject,
+        types::{FillStyle, RgbaColor, ShapeStyle},
+    },
+    tools::ToolKind,
+    ui::theme,
+};
 
 const SWATCH_SIZE: f32 = 22.0;
 const CURATED_COLORS: [(&str, RgbaColor); 7] = [
@@ -18,6 +25,7 @@ const CURATED_COLORS: [(&str, RgbaColor); 7] = [
 #[derive(Default)]
 pub struct ToolbarOutput {
     pub tool_change: Option<ToolKind>,
+    pub selected_shape_style: Option<ShapeStyle>,
     pub delete_selected: bool,
     pub commit_crop: bool,
     pub cancel_crop: bool,
@@ -27,6 +35,7 @@ pub fn show(
     ui: &mut egui::Ui,
     active_tool: ToolKind,
     color: &mut RgbaColor,
+    new_shape_fill: &mut FillStyle,
     stroke_thickness: &mut f32,
     highlighter_thickness: &mut f32,
     highlighter_alpha: &mut u8,
@@ -35,10 +44,12 @@ pub fn show(
     zoom: &mut f32,
     min_zoom: f32,
     max_zoom: f32,
-    has_selected_overlay: bool,
+    selected_overlay: Option<&OverlayObject>,
     has_pending_crop: bool,
 ) -> ToolbarOutput {
     let mut output = ToolbarOutput::default();
+    let original_style = selected_overlay.and_then(OverlayObject::shape_style);
+    let mut selected_style = original_style.cloned();
 
     ui.spacing_mut().item_spacing.y = 10.0;
 
@@ -74,14 +85,20 @@ pub fn show(
     });
 
     section(ui, "Appearance", |ui| {
-        palette_row(ui, color);
+        let (active_color, active_thickness, thickness_range) =
+            if let Some(style) = &mut selected_style {
+                (
+                    &mut style.stroke.color,
+                    &mut style.stroke.thickness,
+                    1.0..=24.0,
+                )
+            } else if active_tool == ToolKind::Highlighter {
+                (color, highlighter_thickness, 10.0..=34.0)
+            } else {
+                (color, stroke_thickness, 1.0..=24.0)
+            };
 
-        let (active_thickness, thickness_range) = if active_tool == ToolKind::Highlighter {
-            (highlighter_thickness, 10.0..=34.0)
-        } else {
-            (stroke_thickness, 1.0..=24.0)
-        };
-
+        palette_row(ui, active_color);
         slider_row(
             ui,
             "Thickness",
@@ -91,15 +108,17 @@ pub fn show(
         );
 
         if active_tool == ToolKind::Highlighter {
-            let mut opacity = f32::from(*highlighter_alpha) / 255.0 * 100.0;
-            if slider_row(ui, "Opacity", &mut opacity, 0.0..=100.0, |value| {
-                format!("{value:.0}%")
-            })
-            .changed()
-            {
-                *highlighter_alpha = (opacity / 100.0 * 255.0).round() as u8;
-            }
+            opacity_row(ui, highlighter_alpha);
         }
+
+        ui.separator();
+        let fill = selected_style
+            .as_mut()
+            .map_or(new_shape_fill, |style| &mut style.fill);
+        ui.add_enabled_ui(
+            selected_overlay.is_none() || original_style.is_some(),
+            |ui| fill_controls(ui, fill),
+        );
     });
 
     section(ui, "Text", |ui| {
@@ -108,7 +127,7 @@ pub fn show(
         });
     });
 
-    if active_tool == ToolKind::Select && has_selected_overlay {
+    if active_tool == ToolKind::Select && selected_overlay.is_some() {
         section(ui, "Selection", |ui| {
             let response = ui.add(
                 Button::new(
@@ -184,6 +203,9 @@ pub fn show(
         );
     });
 
+    if selected_style.as_ref() != original_style {
+        output.selected_shape_style = selected_style;
+    }
     output
 }
 
@@ -199,6 +221,34 @@ fn section(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::
         ui.add_space(8.0);
         add_contents(ui);
     });
+}
+
+fn fill_controls(ui: &mut egui::Ui, fill: &mut FillStyle) {
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut fill.enabled, "Fill");
+        ui.add_enabled_ui(fill.enabled, |ui| {
+            let mut rgb = [fill.color.r, fill.color.g, fill.color.b];
+            if color_picker::color_edit_button_srgb(ui, &mut rgb)
+                .on_hover_text("Fill color")
+                .changed()
+            {
+                let [r, g, b] = rgb;
+                fill.color = RgbaColor::from_rgba(r, g, b, fill.color.a);
+            }
+        });
+    });
+    ui.add_enabled_ui(fill.enabled, |ui| opacity_row(ui, &mut fill.color.a));
+}
+
+fn opacity_row(ui: &mut egui::Ui, alpha: &mut u8) {
+    let mut opacity = f32::from(*alpha) / 255.0 * 100.0;
+    if slider_row(ui, "Opacity", &mut opacity, 0.0..=100.0, |value| {
+        format!("{value:.0}%")
+    })
+    .changed()
+    {
+        *alpha = (opacity / 100.0 * 255.0).round() as u8;
+    }
 }
 
 fn palette_row(ui: &mut egui::Ui, color: &mut RgbaColor) {
@@ -258,7 +308,7 @@ fn slider_row(
             [slider_width, theme::CONTROL_HEIGHT],
             egui::Slider::new(value, range)
                 .show_value(false)
-                .clamping(egui::SliderClamping::Always),
+                .clamping(egui::SliderClamping::Edits),
         );
 
         ui.add_sized(

@@ -1,17 +1,17 @@
 use crate::model::{
     overlay::{OverlayObject, RectangleOverlay},
-    types::{ImagePoint, ImageRect, StrokeStyle},
+    types::{ImagePoint, ImageRect, ShapeStyle},
 };
 
 #[derive(Clone, Debug)]
 pub struct RectangleDraft {
     start: ImagePoint,
     current: ImagePoint,
-    style: StrokeStyle,
+    style: ShapeStyle,
 }
 
 impl RectangleDraft {
-    pub fn new(start: ImagePoint, style: StrokeStyle) -> Self {
+    pub fn new(start: ImagePoint, style: ShapeStyle) -> Self {
         Self {
             start,
             current: start,

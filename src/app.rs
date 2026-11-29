@@ -16,7 +16,7 @@ use crate::{
     launch::LaunchImage,
     model::{
         overlay::{CropOverlay, OverlayObject, TextAlignment},
-        types::{ImagePoint, ImageRect, RgbaColor, StrokeStyle, TextStyle},
+        types::{FillStyle, ImagePoint, ImageRect, RgbaColor, ShapeStyle, StrokeStyle, TextStyle},
     },
     services::{clipboard, ocr, save},
     tools::{self, DraftOverlay, ToolKind},
@@ -60,6 +60,8 @@ pub struct SnaptureApp {
     text_editor_should_focus: bool,
     stroke_color: RgbaColor,
     stroke_thickness: f32,
+    shape_fill: FillStyle,
+    adjusting_selected_style: bool,
     highlighter_thickness: f32,
     highlighter_alpha: u8,
     text_size: f32,
@@ -90,6 +92,10 @@ impl SnaptureApp {
         let document = Document::from_image(image, source_uri);
         let history = HistoryManager::new(config.history_limit);
         let save_path = initial_save_path.display().to_string();
+        let shape_fill = FillStyle {
+            enabled: false,
+            color: config.default_color,
+        };
 
         let mut app = Self {
             config,
@@ -106,6 +112,8 @@ impl SnaptureApp {
             text_editor_should_focus: false,
             stroke_color: RgbaColor::default(),
             stroke_thickness: 4.0,
+            shape_fill,
+            adjusting_selected_style: false,
             highlighter_thickness: HIGHLIGHTER_DEFAULT_THICKNESS,
             highlighter_alpha: HIGHLIGHTER_ALPHA,
             text_size: 28.0,
@@ -178,6 +186,7 @@ impl SnaptureApp {
     fn clear_transient_state(&mut self) {
         self.draft = None;
         self.selected_overlay = None;
+        self.adjusting_selected_style = false;
         self.pending_crop = None;
         self.pending_text_anchor = None;
         self.pending_text_alignment = TextAlignment::Left;
@@ -258,6 +267,25 @@ impl SnaptureApp {
         self.history.checkpoint(&self.document);
         self.document.add_overlay(overlay);
         self.set_status(status);
+    }
+
+    fn set_selected_shape_style(&mut self, new_style: ShapeStyle) {
+        let Some(index) = self.selected_overlay else {
+            return;
+        };
+        let Some(mut overlay) = self.document.overlays().get(index).cloned() else {
+            return;
+        };
+        let Some(style) = overlay.shape_style_mut() else {
+            return;
+        };
+        *style = new_style;
+
+        // Keep continuous style adjustments in a single undo step.
+        if !self.adjusting_selected_style {
+            self.history.checkpoint(&self.document);
+        }
+        self.document.set_overlay(index, overlay);
     }
 
     fn delete_selected_overlay(&mut self) {
@@ -627,7 +655,12 @@ impl SnaptureApp {
         commit_status: &'static str,
     ) {
         if let Some(start) = output.drag_started {
-            self.draft = tools::begin_drag(tool, start, self.stroke_style_for_tool(tool));
+            self.draft = tools::begin_drag(
+                tool,
+                start,
+                self.stroke_style_for_tool(tool),
+                self.shape_fill,
+            );
         }
 
         if let Some(current) = output.drag_current {
@@ -854,22 +887,47 @@ impl eframe::App for SnaptureApp {
             .resizable(false)
             .default_width(260.0)
             .show(ctx, |ui| {
-                let output = toolbar::show(
-                    ui,
-                    self.active_tool,
-                    &mut self.stroke_color,
-                    &mut self.stroke_thickness,
-                    &mut self.highlighter_thickness,
-                    &mut self.highlighter_alpha,
-                    &mut self.text_size,
-                    &mut self.save_path,
-                    &mut self.canvas_state.zoom,
-                    self.config.min_zoom,
-                    self.config.max_zoom,
-                    self.selected_overlay.is_some(),
-                    self.pending_crop.is_some(),
-                );
+                let selected_overlay = self
+                    .selected_overlay
+                    .and_then(|index| self.document.overlays().get(index));
+                let (primary_down, primary_pressed) = ctx.input(|input| {
+                    (
+                        input.pointer.primary_down(),
+                        input.pointer.primary_pressed(),
+                    )
+                });
+                if primary_pressed {
+                    self.adjusting_selected_style = false;
+                }
+                let output = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        toolbar::show(
+                            ui,
+                            self.active_tool,
+                            &mut self.stroke_color,
+                            &mut self.shape_fill,
+                            &mut self.stroke_thickness,
+                            &mut self.highlighter_thickness,
+                            &mut self.highlighter_alpha,
+                            &mut self.text_size,
+                            &mut self.save_path,
+                            &mut self.canvas_state.zoom,
+                            self.config.min_zoom,
+                            self.config.max_zoom,
+                            selected_overlay,
+                            self.pending_crop.is_some(),
+                        )
+                    })
+                    .inner;
 
+                if let Some(style) = output.selected_shape_style {
+                    self.set_selected_shape_style(style);
+                    self.adjusting_selected_style = true;
+                }
+                if !primary_down {
+                    self.adjusting_selected_style = false;
+                }
                 if let Some(tool) = output.tool_change {
                     self.activate_tool(tool);
                 }

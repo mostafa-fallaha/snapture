@@ -1,17 +1,17 @@
 use crate::model::{
     overlay::{CircleOverlay, OverlayObject},
-    types::{ImagePoint, StrokeStyle},
+    types::{ImagePoint, ShapeStyle},
 };
 
 #[derive(Clone, Debug)]
 pub struct CircleDraft {
     start: ImagePoint,
     current: ImagePoint,
-    style: StrokeStyle,
+    style: ShapeStyle,
 }
 
 impl CircleDraft {
-    pub fn new(start: ImagePoint, style: StrokeStyle) -> Self {
+    pub fn new(start: ImagePoint, style: ShapeStyle) -> Self {
         Self {
             start,
             current: start,
