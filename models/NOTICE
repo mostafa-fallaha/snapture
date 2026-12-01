@@ -1,0 +1,7 @@
+Ocrs pre-trained text detection and recognition models by Robert Knight and
+Ocrs contributors, trained on the HierText dataset by Google Research.
+Snapture distributes the models unmodified under CC BY-SA 4.0.
+
+Model source: https://github.com/robertknight/ocrs-models
+Training data: https://github.com/google-research-datasets/hiertext
+License: https://creativecommons.org/licenses/by-sa/4.0/

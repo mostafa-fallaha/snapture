@@ -3245,6 +3245,7 @@ dependencies = [
  "ashpd",
  "dirs",
  "eframe",
+ "epaint_default_fonts",
  "fontdb",
  "futures-util",
  "image",

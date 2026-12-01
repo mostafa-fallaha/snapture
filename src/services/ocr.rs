@@ -1,6 +1,4 @@
-use std::path::{Path, PathBuf};
-
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use image::{DynamicImage, RgbImage, RgbaImage};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;
@@ -40,24 +38,7 @@ fn extract_text_inner(image: RgbaImage) -> Result<String> {
 }
 
 fn load_engine() -> Result<OcrEngine> {
-    let detection_model_path = bundled_model_path(DETECTION_MODEL_FILE);
-    let recognition_model_path = bundled_model_path(RECOGNITION_MODEL_FILE);
-
-    ensure_file_exists(&detection_model_path, "detection model")?;
-    ensure_file_exists(&recognition_model_path, "recognition model")?;
-
-    let detection_model = Model::load_file(&detection_model_path).with_context(|| {
-        format!(
-            "failed to load detection model from {}",
-            detection_model_path.display()
-        )
-    })?;
-    let recognition_model = Model::load_file(&recognition_model_path).with_context(|| {
-        format!(
-            "failed to load recognition model from {}",
-            recognition_model_path.display()
-        )
-    })?;
+    let (detection_model, recognition_model) = load_models()?;
 
     OcrEngine::new(OcrEngineParams {
         detection_model: Some(detection_model),
@@ -67,21 +48,29 @@ fn load_engine() -> Result<OcrEngine> {
     .context("failed to initialize OCR engine")
 }
 
-fn bundled_model_path(file_name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("models")
-        .join(file_name)
+#[cfg(feature = "portable-release")]
+fn load_models() -> Result<(Model, Model)> {
+    let detection = include_bytes!("../../models/text-detection.rten");
+    let recognition = include_bytes!("../../models/text-recognition.rten");
+    Ok((
+        Model::load_static_slice(detection).context(DETECTION_MODEL_FILE)?,
+        Model::load_static_slice(recognition).context(RECOGNITION_MODEL_FILE)?,
+    ))
 }
 
-fn ensure_file_exists(path: &Path, label: &str) -> Result<()> {
-    if path.is_file() {
-        Ok(())
-    } else {
-        bail!(
-            "{label} not found at {}. Put the OCRS model file there before running OCR.",
-            path.display()
-        )
-    }
+#[cfg(not(feature = "portable-release"))]
+fn load_models() -> Result<(Model, Model)> {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models");
+    let load = |file_name| {
+        let path = directory.join(file_name);
+        Model::load_file(&path).with_context(|| {
+            format!(
+                "could not load {}. See models/README.md for setup instructions",
+                path.display()
+            )
+        })
+    };
+    Ok((load(DETECTION_MODEL_FILE)?, load(RECOGNITION_MODEL_FILE)?))
 }
 
 fn average_luminance(image: &RgbImage) -> f32 {
@@ -106,4 +95,29 @@ fn preprocess_image(mut image: RgbImage) -> RgbImage {
     }
 
     image
+}
+
+#[cfg(all(test, feature = "portable-release"))]
+mod tests {
+    use super::*;
+    use ab_glyph::FontRef;
+    use image::Rgba;
+    use imageproc::drawing::draw_text_mut;
+
+    #[test]
+    fn embedded_models_recognize_text() {
+        let font = FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT).unwrap();
+        let mut image = RgbaImage::from_pixel(420, 96, Rgba([255; 4]));
+        draw_text_mut(
+            &mut image,
+            Rgba([0, 0, 0, 255]),
+            24,
+            24,
+            52.0,
+            &font,
+            "SNAPTURE",
+        );
+
+        assert_eq!(extract_text(image).unwrap(), "SNAPTURE");
+    }
 }

@@ -2,6 +2,25 @@
 
 `snapture` is a native Rust Linux screenshot + annotation MVP built around `egui/eframe` for the editor and `ashpd` for Wayland-friendly screenshot capture through `xdg-desktop-portal`.
 
+## Download and run
+
+The portable release targets up-to-date x86-64 Arch Linux running GNOME on Wayland.
+The v0.1.0 binary requires glibc 2.43 or newer. The release was tested in an
+isolated GNOME 51.1 Wayland session with glibc 2.44 and Mesa software rendering.
+Download `snapture-v0.1.0-arch-x86_64` from the [releases page](https://github.com/mostafa-fallaha/snapture/releases)
+and run these commands from the download folder.
+
+```bash
+chmod +x snapture-v0.1.0-arch-x86_64
+./snapture-v0.1.0-arch-x86_64
+./snapture-v0.1.0-arch-x86_64 /path/to/image.png
+```
+
+Run it with no arguments to capture a region or pass a PNG to open the editor.
+The executable includes the OCR models. Snapture uses the session’s GNOME portal
+and graphics stack. Choose **Allow** if GNOME asks for screenshot access.
+Run the executable with `--licenses` to view its license and third-party notices.
+
 ## Features
 
 - Save captures in Pictures/Screenshots and copy them to the clipboard
@@ -97,10 +116,10 @@ cargo run -- /path/to/image.png
 - Snapture sends notifications through the freedesktop notification service. The desktop controls banner appearance, notification history, and Do Not Disturb.
 - A windowless helper starts on the first capture and serves the clipboard and notification clicks on the session bus. Each click opens the corresponding saved file directly in Snapture, regardless of your default PNG viewer.
 - On desktops without notification actions, Snapture sends a passive confirmation. With notifications disabled or unavailable, the saved PNG and clipboard remain available.
-- OCR uses the bundled `models/text-detection.rten` and `models/text-recognition.rten` files from this repository.
+- The portable release embeds both OCR models. For a source build, follow the [model setup instructions](models/README.md).
 - Use **Choose folder…** in the left toolbar to pick a save directory. **Save PNG** opens the desktop file chooser in that folder with the current filename.
 - Clipboard image support depends on the Wayland clipboard stack on the host session.
-- Text export uses a system sans font discovered at runtime. If no system font is available, text export will fail until one is installed.
+- Text export uses a system sans font when available and falls back to the bundled font.
 
 ## PNG File Association
 
@@ -123,6 +142,13 @@ Example packages for GNOME Wayland on Arch Linux (use the screenshot portal back
 sudo pacman -S --needed base-devel xdg-desktop-portal xdg-desktop-portal-gnome pipewire \
   ttf-dejavu wayland libxkbcommon
 ```
+
+## Build the portable release
+
+On an up-to-date x86-64 Arch build machine, install the Rust toolchain and
+`cargo-about`, then place the [OCR models](models/README.md) in `models/` and run
+`./scripts/package-release.sh`. The script checks the model hashes and puts the
+versioned executable in `target/dist/`.
 
 ## Known Limitations
 

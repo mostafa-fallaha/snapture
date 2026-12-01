@@ -1,6 +1,6 @@
 use std::{f32::consts::PI, fs, path::Path};
 
-use ab_glyph::FontArc;
+use ab_glyph::{FontArc, FontVec};
 use fontdb::{Database, Family, Query, Source};
 use image::{GrayImage, Luma, Pixel, RgbaImage, imageops};
 use imageproc::{
@@ -595,6 +595,13 @@ fn blend_overlay(base: &mut RgbaImage, overlay: &RgbaImage) {
 }
 
 fn load_export_font() -> AppResult<FontArc> {
+    load_system_export_font().or_else(|_| {
+        FontArc::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT)
+            .map_err(|_| SnaptureError::MissingFont)
+    })
+}
+
+fn load_system_export_font() -> AppResult<FontArc> {
     let mut db = Database::new();
     db.load_system_fonts();
 
@@ -612,7 +619,9 @@ fn load_export_font() -> AppResult<FontArc> {
         Source::SharedFile(path, _) => fs::read(path)?,
     };
 
-    FontArc::try_from_vec(bytes).map_err(|_| SnaptureError::MissingFont)
+    FontVec::try_from_vec_and_index(bytes, face.index)
+        .map(FontArc::from)
+        .map_err(|_| SnaptureError::MissingFont)
 }
 
 #[cfg(test)]

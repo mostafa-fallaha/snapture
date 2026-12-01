@@ -1,6 +1,7 @@
 use std::{
     env,
     ffi::OsString,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -23,6 +24,7 @@ pub struct LaunchImage {
 enum LaunchRequest {
     Capture,
     CaptureService,
+    ShowLicenses,
     OpenFile(PathBuf),
 }
 
@@ -51,6 +53,17 @@ pub fn launch_before_ui() -> AppResult<LaunchAction> {
             Ok(LaunchAction::Exit)
         }
         LaunchRequest::OpenFile(path) => open_png(path).map(LaunchAction::OpenEditor),
+        LaunchRequest::ShowLicenses => {
+            let mut output = io::stdout().lock();
+            output.write_all(include_bytes!("../LICENSE"))?;
+            #[cfg(feature = "portable-release")]
+            {
+                output.write_all(b"\n")?;
+                output.write_all(include_bytes!("../models/NOTICE"))?;
+                output.write_all(include_bytes!(env!("SNAPTURE_RELEASE_NOTICES")))?;
+            }
+            Ok(LaunchAction::Exit)
+        }
     }
 }
 
@@ -58,6 +71,7 @@ fn resolve_launch_request(args: Vec<OsString>) -> AppResult<LaunchRequest> {
     match args.len() {
         0 => Ok(LaunchRequest::Capture),
         1 if args[0] == capture_session::SERVICE_ARG => Ok(LaunchRequest::CaptureService),
+        1 if args[0] == "--licenses" => Ok(LaunchRequest::ShowLicenses),
         1 => Ok(LaunchRequest::OpenFile(PathBuf::from(&args[0]))),
         count => Err(SnaptureError::Message(format!(
             "expected exactly zero or one PNG file path, got {count}"
