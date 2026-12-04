@@ -10,6 +10,9 @@ use crate::{
     ui::{icons::Icon, theme},
 };
 
+const CAPTURE_INSTRUCTION: &str = "Drag to capture    ·    Esc to cancel";
+const CAPTURE_OVERLAY_FONT: egui::FontId = egui::FontId::proportional(14.0);
+
 pub(super) fn select_region(
     source: &Path,
     layout: Option<&DesktopLayout>,
@@ -18,14 +21,16 @@ pub(super) fn select_region(
         .with_guessed_format()?
         .decode()?
         .into_rgba8();
-    let displays = match layout.and_then(|layout| layout.selection(image.dimensions())) {
-        Some(DisplaySelection::AtPointer(region)) => {
-            image = crop_display(&image, region);
-            Vec::new()
-        }
-        Some(DisplaySelection::Choose(displays)) => displays,
-        None => Vec::new(),
-    };
+    let (displays, can_capture_full_screen) =
+        match layout.and_then(|layout| layout.selection(image.dimensions())) {
+            Some(DisplaySelection::FullImage) => (Vec::new(), true),
+            Some(DisplaySelection::AtPointer(region)) => {
+                image = crop_display(&image, region);
+                (Vec::new(), true)
+            }
+            Some(DisplaySelection::Choose(displays)) => (displays, false),
+            None => (Vec::new(), false),
+        };
     let result = Rc::new(Cell::new(None));
     let selected = Rc::clone(&result);
     let options = eframe::NativeOptions {
@@ -39,10 +44,12 @@ pub(super) fn select_region(
     eframe::run_native(
         "Snapture region picker",
         options,
-        Box::new(move |_| {
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx);
             Ok(Box::new(Picker {
                 image,
                 displays,
+                can_capture_full_screen,
                 texture: None,
                 anchor: None,
                 selected,
@@ -56,6 +63,7 @@ pub(super) fn select_region(
 struct Picker {
     image: RgbaImage,
     displays: Vec<ImageRect>,
+    can_capture_full_screen: bool,
     texture: Option<egui::TextureHandle>,
     anchor: Option<Pos2>,
     selected: Rc<Cell<Option<RgbaImage>>>,
@@ -90,6 +98,9 @@ fn pixel_region(
 
 impl eframe::App for Picker {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if self.image.is_empty() {
+            return;
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -127,7 +138,6 @@ impl eframe::App for Picker {
                 let dimensions = vec2(size.0 as f32, size.1 as f32);
                 let scale = (screen.width() / dimensions.x).min(screen.height() / dimensions.y);
                 let frame = Rect::from_center_size(screen.center(), dimensions * scale);
-                let painter = ui.painter();
                 let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
                 if !self.displays.is_empty() {
                     if let Some(display) =
@@ -136,13 +146,39 @@ impl eframe::App for Picker {
                         self.image = crop_display(&self.image, display);
                         self.texture = None;
                         self.displays.clear();
+                        self.can_capture_full_screen = true;
                         ctx.request_repaint();
                     }
                     return;
                 }
 
-                painter.image(texture, frame, uv, Color32::from_gray(165));
-                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                ui.painter()
+                    .image(texture, frame, uv, Color32::from_gray(165));
+                let overlay_top = screen.center_top() + vec2(0.0, 20.0);
+                let full_screen_button = (self.can_capture_full_screen && self.anchor.is_none())
+                    .then(|| show_capture_overlay(ui, overlay_top));
+                if full_screen_button
+                    .as_ref()
+                    .is_some_and(egui::Response::clicked)
+                {
+                    self.selected.set(Some(std::mem::take(&mut self.image)));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+
+                let button_contains = |pos| {
+                    full_screen_button
+                        .as_ref()
+                        .is_some_and(|button| button.rect.contains(pos))
+                };
+                if self.anchor.is_some()
+                    || (ui.rect_contains_pointer(frame)
+                        && !full_screen_button
+                            .as_ref()
+                            .is_some_and(egui::Response::hovered))
+                {
+                    ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                }
                 let region = ui.input(|i| {
                     for event in &i.events {
                         if let Event::PointerButton {
@@ -153,7 +189,8 @@ impl eframe::App for Picker {
                         } = event
                         {
                             if *pressed {
-                                self.anchor = frame.contains(*pos).then_some(*pos);
+                                self.anchor = (frame.contains(*pos) && !button_contains(*pos))
+                                    .then_some(*pos);
                             } else if let Some(start) = self.anchor.take()
                                 && let Some((x, y, w, h)) = pixel_region(frame, start, *pos, size)
                             {
@@ -170,7 +207,11 @@ impl eframe::App for Picker {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
                 }
-                let instruction = if let Some(start) = self.anchor
+                if full_screen_button.is_some() {
+                    return;
+                }
+                let painter = ui.painter();
+                if let Some(start) = self.anchor
                     && let Some(end) = ctx.pointer_latest_pos()
                 {
                     let selection = Rect::from_two_pos(start, frame.clamp(end));
@@ -183,13 +224,16 @@ impl eframe::App for Picker {
                         (1.5_f32, theme::ACCENT),
                         egui::StrokeKind::Inside,
                     );
-                    pixel_region(frame, start, end, size)
+                    let instruction = pixel_region(frame, start, end, size)
                         .map(|(_, _, w, h)| format!("{w} × {h} px    ·    Release to capture"))
-                        .unwrap_or_else(|| "Drag to select a region".into())
+                        .unwrap_or_else(|| "Drag to select a region".into());
+                    paint_instruction(painter, overlay_top, instruction);
                 } else {
-                    "Drag to capture    ·    Esc to cancel".into()
-                };
-                paint_instruction(painter, screen, instruction);
+                    paint_instruction(painter, overlay_top, CAPTURE_INSTRUCTION.into());
+                    if self.can_capture_full_screen && self.anchor.is_none() {
+                        ctx.request_repaint();
+                    }
+                }
             });
     }
 }
@@ -244,18 +288,39 @@ fn choose_display(
     }
     paint_instruction(
         painter,
-        screen,
+        screen.center_top() + vec2(0.0, 20.0),
         "Choose a display    ·    Esc to cancel".into(),
     );
     selected
 }
 
-fn paint_instruction(painter: &egui::Painter, screen: Rect, instruction: String) {
-    let text = painter.layout_no_wrap(instruction, egui::FontId::proportional(14.0), theme::TEXT);
-    let badge = Align2::CENTER_TOP.anchor_size(
-        screen.center_top() + vec2(0.0, 20.0),
-        text.size() + vec2(52.0, 18.0),
+fn show_capture_overlay(ui: &mut egui::Ui, top_center: Pos2) -> egui::Response {
+    let button_width = 96.0;
+    let gap = 8.0;
+    let badge = paint_instruction(
+        ui.painter(),
+        top_center - vec2((button_width + gap) / 2.0, 0.0),
+        CAPTURE_INSTRUCTION.into(),
     );
+    let rect = Rect::from_min_size(
+        badge.right_top() + vec2(gap, 0.0),
+        vec2(button_width, badge.height()),
+    );
+    let label = egui::RichText::new("Full screen").font(CAPTURE_OVERLAY_FONT);
+    let button = egui::Button::new(label).corner_radius(12);
+    ui.scope(|ui| {
+        let style = &mut ui.visuals_mut().widgets.inactive;
+        style.weak_bg_fill = theme::PANEL_BG;
+        style.bg_stroke = egui::Stroke::new(1.0_f32, theme::BORDER_STRONG);
+        ui.place(rect, button)
+    })
+    .inner
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn paint_instruction(painter: &egui::Painter, top_center: Pos2, instruction: String) -> Rect {
+    let text = painter.layout_no_wrap(instruction, CAPTURE_OVERLAY_FONT, theme::TEXT);
+    let badge = Align2::CENTER_TOP.anchor_size(top_center, text.size() + vec2(52.0, 18.0));
     painter.rect_filled(badge, 12.0, theme::PANEL_BG);
     painter.rect_stroke(
         badge,
@@ -273,6 +338,7 @@ fn paint_instruction(painter: &egui::Painter, screen: Rect, instruction: String)
         text,
         theme::TEXT,
     );
+    badge
 }
 
 #[cfg(test)]
@@ -283,7 +349,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn choosing_a_display_limits_the_next_drag_to_that_display() {
+    fn choosing_a_display_limits_the_next_capture_to_that_display() {
+        for full_screen in [false, true] {
+            let image = capture_from_chosen_display(full_screen);
+            if full_screen {
+                assert_eq!(image.dimensions(), (100, 100));
+            } else {
+                assert_eq!(image.dimensions(), (90, 20));
+            }
+            assert!(image.pixels().all(|pixel| *pixel == Rgba([0, 0, 255, 255])));
+        }
+    }
+
+    fn capture_from_chosen_display(full_screen: bool) -> RgbaImage {
         let first_display = Rgba([255, 0, 0, 255]);
         let second_display = Rgba([0, 0, 255, 255]);
         let selected = Rc::new(Cell::new(None));
@@ -303,41 +381,102 @@ mod tests {
                     height: 100,
                 })
                 .to_vec(),
+            can_capture_full_screen: false,
             texture: None,
             anchor: None,
             selected: Rc::clone(&selected),
         };
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut render = |events| {
-            let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 200.))),
-                    events,
-                    ..Default::default()
-                },
-                |ctx| picker.update(ctx, &mut frame),
-            );
-        };
-        let button = |pos, pressed| Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        theme::apply(&ctx);
+        let mut render = |events| render_frame(&ctx, &mut picker, events);
 
-        let display = pos2(300., 100.);
+        let display = pos2(300., 200.);
         render(vec![Event::PointerMoved(display)]);
         render(vec![button(display, true)]);
         render(vec![button(display, false)]);
         assert!(selected.take().is_none());
 
-        let start = pos2(120., 20.);
-        let end = pos2(320., 60.);
-        render(vec![Event::PointerMoved(start), button(start, true)]);
-        render(vec![Event::PointerMoved(end), button(end, false)]);
-        let region = selected.take().unwrap();
-        assert_eq!(region.dimensions(), (90, 20));
-        assert!(region.pixels().all(|pixel| *pixel == second_display));
+        let full_screen_button = pos2(330., 36.);
+        render(vec![Event::PointerMoved(full_screen_button)]);
+        render(vec![button(full_screen_button, true)]);
+        if full_screen {
+            render(vec![button(full_screen_button, false)]);
+        } else {
+            let start = pos2(40., 180.);
+            let end = pos2(420., 260.);
+            render(vec![Event::PointerMoved(start), button(start, false)]);
+            assert!(selected.take().is_none());
+            render(vec![button(start, true)]);
+            render(vec![Event::PointerMoved(end), button(end, false)]);
+        }
+        selected.take().unwrap()
+    }
+
+    #[test]
+    fn unmapped_image_still_allows_cancelling_without_a_capture() {
+        let mut picker = Picker {
+            image: RgbaImage::from_pixel(100, 100, Rgba([255, 0, 0, 255])),
+            displays: Vec::new(),
+            can_capture_full_screen: false,
+            texture: None,
+            anchor: None,
+            selected: Rc::new(Cell::new(None)),
+        };
+        let ctx = egui::Context::default();
+        let full_screen_button = pos2(330., 36.);
+        render_frame(
+            &ctx,
+            &mut picker,
+            vec![Event::PointerMoved(full_screen_button)],
+        );
+        render_frame(&ctx, &mut picker, vec![button(full_screen_button, true)]);
+        let output = render_frame(&ctx, &mut picker, vec![button(full_screen_button, false)]);
+        assert!(
+            !output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
+
+        let output = render_frame(
+            &ctx,
+            &mut picker,
+            vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
+        assert!(picker.selected.take().is_none());
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn render_frame(
+        ctx: &egui::Context,
+        picker: &mut Picker,
+        events: Vec<Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 400.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| picker.update(ctx, &mut eframe::Frame::_new_kittest()),
+        )
     }
 }

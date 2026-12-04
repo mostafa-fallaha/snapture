@@ -103,7 +103,7 @@ cargo build
 cargo run
 ```
 
-When the desktop portal returns an image spanning multiple displays and Snapture can match it to the monitor layout, Snapture opens the display under the cursor on X11 or asks you to choose a display on Wayland. If the portal saved the initial desktop screenshot directly in your configured Pictures folder, Snapture moves it into `Screenshots`. Drag over the frozen display in the fullscreen picker and release to capture the region. Press Esc to cancel. Snapture saves the selected region under `Screenshots/Snapture` in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
+When the desktop portal returns an image spanning multiple displays and Snapture can match it to the monitor layout, Snapture opens the display under the cursor on X11 or asks you to choose a display on Wayland. If the portal saved the initial desktop screenshot directly in your configured Pictures folder, Snapture moves it into `Screenshots`. Click **Full screen** to capture the whole monitor when Snapture can identify it, or drag over the frozen image and release to capture a region. Press Esc to cancel. Snapture saves the capture under `Screenshots/Snapture` in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
 
 Open a local PNG directly:
 

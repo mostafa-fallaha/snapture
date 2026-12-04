@@ -56,6 +56,7 @@ pub(super) struct DesktopLayout {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum DisplaySelection {
+    FullImage,
     AtPointer(Rect),
     Choose(Vec<Rect>),
 }
@@ -80,15 +81,14 @@ impl DesktopLayout {
         displays
             .sort_unstable_by_key(|bounds| (bounds.left, bounds.top, bounds.right, bounds.bottom));
         displays.dedup();
-        if displays.len() < 2 {
-            return None;
-        }
-
         let desktop = self.bounds;
         let desktop_width = (desktop.right - desktop.left) as f64;
         let desktop_height = (desktop.bottom - desktop.top) as f64;
         if desktop_width <= 0.0 || desktop_height <= 0.0 {
             return None;
+        }
+        if displays.len() < 2 {
+            return (displays == [desktop]).then_some(DisplaySelection::FullImage);
         }
         let scale_x = f64::from(width) / desktop_width;
         let scale_y = f64::from(height) / desktop_height;
@@ -297,13 +297,18 @@ mod tests {
     }
 
     #[test]
-    fn skips_the_chooser_for_mirrored_displays() {
+    fn uses_the_full_image_for_one_display_or_mirrored_displays() {
         let bounds = Bounds::new(0, 0, 1920, 1080);
-        let layout = DesktopLayout {
-            displays: vec![bounds, bounds],
-            bounds,
-            pointer: None,
-        };
-        assert_eq!(layout.selection((1920, 1080)), None);
+        for displays in [vec![bounds], vec![bounds, bounds]] {
+            let layout = DesktopLayout {
+                displays,
+                bounds,
+                pointer: None,
+            };
+            assert_eq!(
+                layout.selection((1920, 1080)),
+                Some(DisplaySelection::FullImage)
+            );
+        }
     }
 }
