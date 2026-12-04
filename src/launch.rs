@@ -9,7 +9,7 @@ use image::RgbaImage;
 use url::Url;
 
 use crate::{
-    capture::{capture_screenshot, save_capture, select_region},
+    capture::{capture_region, save_capture},
     error::{AppResult, SnaptureError},
     services::capture_session,
 };
@@ -45,9 +45,7 @@ pub fn launch_before_ui() -> AppResult<LaunchAction> {
                 .build()?;
             if request == LaunchRequest::CaptureService {
                 runtime.block_on(capture_session::serve())?;
-            } else if let Some(source) = capture_screenshot(&runtime)?
-                && let Some(region) = select_region(&source)?
-            {
+            } else if let Some(region) = capture_region(&runtime)? {
                 runtime.block_on(save_and_notify(&region))?;
             }
             Ok(LaunchAction::Exit)

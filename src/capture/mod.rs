@@ -1,6 +1,6 @@
 mod access;
+mod displays;
 mod picker;
-pub use picker::select_region;
 mod portal;
 
 use std::{
@@ -15,7 +15,15 @@ use tempfile::NamedTempFile;
 
 use crate::error::{AppResult, SnaptureError};
 
-pub fn capture_screenshot(runtime: &tokio::runtime::Runtime) -> AppResult<Option<PathBuf>> {
+pub fn capture_region(runtime: &tokio::runtime::Runtime) -> AppResult<Option<RgbaImage>> {
+    let layout = displays::DesktopLayout::read();
+    match capture_screenshot(runtime)? {
+        Some(source) => picker::select_region(&source, layout.as_ref()),
+        None => Ok(None),
+    }
+}
+
+fn capture_screenshot(runtime: &tokio::runtime::Runtime) -> AppResult<Option<PathBuf>> {
     match runtime.block_on(portal::request_screenshot(None)) {
         Err(SnaptureError::ScreenshotRefused(_)) => access::request_with_window(runtime),
         result => result,

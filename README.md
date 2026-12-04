@@ -55,6 +55,7 @@ Run the executable with `--licenses` to view its license and third-party notices
     ├── app.rs
     ├── capture
     │   ├── access.rs
+    │   ├── displays.rs
     │   ├── mod.rs
     │   ├── picker.rs
     │   └── portal.rs
@@ -102,7 +103,7 @@ cargo build
 cargo run
 ```
 
-Drag over the frozen desktop in Snapture’s fullscreen picker and release to capture the region. Press Esc to cancel. When the desktop image spans several monitors, the picker fits the entire image on one display. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
+When the desktop portal returns an image spanning multiple displays and Snapture can match it to the monitor layout, Snapture opens the display under the cursor on X11 or asks you to choose a display on Wayland. Drag over the frozen display in the fullscreen picker and release to capture the region. Press Esc to cancel. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
 
 Open a local PNG directly:
 
