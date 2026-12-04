@@ -23,7 +23,7 @@ Run the executable with `--licenses` to view its license and third-party notices
 
 ## Features
 
-- Save captures in Pictures/Screenshots and copy them to the clipboard
+- Save captures in `Pictures/Screenshots/Snapture` and copy them to the clipboard
 - Click a native desktop notification to open the corresponding capture in Snapture
 - Open an existing local PNG directly in the editor
 - Open the current image in an `egui` annotation editor
@@ -103,7 +103,7 @@ cargo build
 cargo run
 ```
 
-When the desktop portal returns an image spanning multiple displays and Snapture can match it to the monitor layout, Snapture opens the display under the cursor on X11 or asks you to choose a display on Wayland. Drag over the frozen display in the fullscreen picker and release to capture the region. Press Esc to cancel. Snapture saves the PNG under Screenshots in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
+When the desktop portal returns an image spanning multiple displays and Snapture can match it to the monitor layout, Snapture opens the display under the cursor on X11 or asks you to choose a display on Wayland. If the portal saved the initial desktop screenshot directly in your configured Pictures folder, Snapture moves it into `Screenshots`. Drag over the frozen display in the fullscreen picker and release to capture the region. Press Esc to cancel. Snapture saves the selected region under `Screenshots/Snapture` in your configured Pictures folder and copies it to the clipboard. Click the **Screenshot captured** notification to edit that capture in Snapture. You can also dismiss it and paste the screenshot into another app.
 
 Open a local PNG directly:
 

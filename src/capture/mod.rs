@@ -4,8 +4,9 @@ mod picker;
 mod portal;
 
 use std::{
-    fs,
-    io::ErrorKind,
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -17,10 +18,17 @@ use crate::error::{AppResult, SnaptureError};
 
 pub fn capture_region(runtime: &tokio::runtime::Runtime) -> AppResult<Option<RgbaImage>> {
     let layout = displays::DesktopLayout::read();
-    match capture_screenshot(runtime)? {
-        Some(source) => picker::select_region(&source, layout.as_ref()),
-        None => Ok(None),
-    }
+    let Some(source) = capture_screenshot(runtime)? else {
+        return Ok(None);
+    };
+    let relocated = match move_portal_screenshot(&source) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("snapture: could not move the desktop screenshot: {error}");
+            None
+        }
+    };
+    picker::select_region(relocated.as_deref().unwrap_or(&source), layout.as_ref())
 }
 
 fn capture_screenshot(runtime: &tokio::runtime::Runtime) -> AppResult<Option<PathBuf>> {
@@ -30,11 +38,41 @@ fn capture_screenshot(runtime: &tokio::runtime::Runtime) -> AppResult<Option<Pat
     }
 }
 
-pub fn save_capture(region: &RgbaImage) -> AppResult<PathBuf> {
-    let pictures = dirs::picture_dir()
+fn pictures_dir() -> AppResult<PathBuf> {
+    dirs::picture_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Pictures")))
-        .ok_or_else(|| SnaptureError::Message("cannot locate the Pictures directory".into()))?;
-    save_capture_in(region, &pictures.join("Screenshots"))
+        .ok_or_else(|| SnaptureError::Message("cannot locate the Pictures directory".into()))
+}
+
+fn move_portal_screenshot(source: &Path) -> AppResult<Option<PathBuf>> {
+    let pictures = pictures_dir()?;
+    // Only relocate screenshots that the portal saved directly in Pictures.
+    if source.parent() != Some(pictures.as_path()) {
+        return Ok(None);
+    }
+
+    let directory = pictures.join("Screenshots");
+    fs::create_dir_all(&directory)?;
+    let mut suffix = OsString::new();
+    if let Some(extension) = source.extension() {
+        suffix.push(".");
+        suffix.push(extension);
+    }
+    let mut destination = tempfile::Builder::new()
+        .prefix("Screenshot-")
+        .suffix(&suffix)
+        .tempfile_in(&directory)?;
+    io::copy(&mut File::open(source)?, destination.as_file_mut())?;
+    let (_, path) = destination.keep().map_err(|error| error.error)?;
+    if let Err(error) = fs::remove_file(source) {
+        eprintln!("snapture: could not remove the original desktop screenshot: {error}");
+    }
+    Ok(Some(path))
+}
+
+pub fn save_capture(region: &RgbaImage) -> AppResult<PathBuf> {
+    let directory = pictures_dir()?.join("Screenshots").join("Snapture");
+    save_capture_in(region, &directory)
 }
 
 fn save_capture_in(region: &RgbaImage, directory: &Path) -> AppResult<PathBuf> {

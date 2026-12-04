@@ -45,9 +45,9 @@ pub async fn show(
     }
     let body = match (copied, actions_supported) {
         (true, true) => "Copied to clipboard. Click to edit in Snapture.",
-        (false, true) => "Saved to Screenshots. Click to edit in Snapture.",
-        (true, false) => "Saved to Screenshots and copied to clipboard.",
-        (false, false) => "Saved to Screenshots.",
+        (false, true) => "Saved to Screenshots/Snapture. Click to edit in Snapture.",
+        (true, false) => "Saved to Screenshots/Snapture and copied to clipboard.",
+        (false, false) => "Saved to Screenshots/Snapture.",
     };
     let hints = HashMap::from([
         ("desktop-entry", Value::from("snapture")),
