@@ -1,0 +1,57 @@
+name: Release Snapture
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test on Arch Linux
+        shell: bash
+        run: |
+          docker run --rm --interactive \
+            --mount "type=bind,source=$PWD,target=/workspace" \
+            --workdir /workspace \
+            --env "SNAPTURE_RELEASE_TAG=$GITHUB_REF_NAME" \
+            archlinux:base-devel bash -se <<'ARCH'
+          pacman -Syu --needed --noconfirm rust dbus wayland libxkbcommon
+          cargo install --locked --version 0.9.3 --root /usr/local cargo-about
+
+          model_url=https://ocrs-models.s3-accelerate.amazonaws.com
+          for model in text-detection.rten text-recognition.rten; do
+            curl --fail --location --retry 3 --output "models/$model" "$model_url/$model"
+          done
+
+          ./scripts/package-release.sh
+          cargo test --locked --release --target x86_64-unknown-linux-gnu
+
+          cd target/dist
+          asset="snapture-${SNAPTURE_RELEASE_TAG}-arch-x86_64"
+          "./$asset" --licenses > /tmp/snapture-licenses.txt
+          grep -Fq 'Ocrs pre-trained text detection and recognition models' /tmp/snapture-licenses.txt
+          sha256sum "$asset" > "$asset.sha256"
+          ARCH
+
+      - name: Publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="target/dist/snapture-${GITHUB_REF_NAME}-arch-x86_64"
+          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

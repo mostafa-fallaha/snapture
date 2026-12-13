@@ -9,6 +9,13 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
   exit 1
 fi
 
+package_id="$(cargo pkgid --locked)"
+version="${package_id##*[@#]}"
+if [[ -n "${SNAPTURE_RELEASE_TAG:-}" && "$SNAPTURE_RELEASE_TAG" != "v$version" ]]; then
+  echo "Release tag $SNAPTURE_RELEASE_TAG must match Cargo.toml version v$version." >&2
+  exit 1
+fi
+
 if ! (cd models && sha256sum --check SHA256SUMS); then
   echo "Get the release OCR models using models/README.md and check their SHA-256 hashes." >&2
   exit 1
@@ -19,8 +26,6 @@ if ! command -v cargo-about >/dev/null; then
   exit 1
 fi
 
-package_id="$(cargo pkgid --locked)"
-version="${package_id##*[@#]}"
 artifact_name="snapture-v${version}-arch-x86_64"
 target="x86_64-unknown-linux-gnu"
 dist="$repo_root/target/dist"

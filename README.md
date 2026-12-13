@@ -4,22 +4,27 @@
 
 ## Download and run
 
-The portable release targets up-to-date x86-64 Arch Linux running GNOME on Wayland.
-The v0.1.0 binary requires glibc 2.43 or newer. The release was tested in an
-isolated GNOME 51.1 Wayland session with glibc 2.44 and Mesa software rendering.
-Download `snapture-v0.1.0-arch-x86_64` from the [releases page](https://github.com/mostafa-fallaha/snapture/releases)
-and run these commands from the download folder.
+The portable executable targets up-to-date x86-64 Arch Linux running GNOME on Wayland.
+Version `v0.1.0` requires glibc 2.43 or newer and was tested in a GNOME 51.1
+Wayland session with glibc 2.44 and Mesa software rendering.
+Download `snapture-vX.Y.Z-arch-x86_64` from **Assets** on the
+[latest release](https://github.com/mostafa-fallaha/snapture/releases/latest).
+Use the downloaded filename in these commands and run them from the download folder.
 
 ```bash
-chmod +x snapture-v0.1.0-arch-x86_64
-./snapture-v0.1.0-arch-x86_64
-./snapture-v0.1.0-arch-x86_64 /path/to/image.png
+asset=snapture-vX.Y.Z-arch-x86_64
+chmod +x "$asset"
+"./$asset"
+"./$asset" /path/to/image.png
 ```
 
 Run it with no arguments to capture a region or pass a PNG to open the editor.
 The executable includes the OCR models. Snapture uses the session’s GNOME portal
 and graphics stack. Choose **Allow** if GNOME asks for screenshot access.
 Run the executable with `--licenses` to view its license and third-party notices.
+
+If the release includes a `.sha256` file, save it alongside the executable and
+run `sha256sum --check "$asset.sha256"` to verify the download.
 
 ## Features
 
@@ -150,6 +155,29 @@ On an up-to-date x86-64 Arch build machine, install the Rust toolchain and
 `cargo-about`, then place the [OCR models](models/README.md) in `models/` and run
 `./scripts/package-release.sh`. The script checks the model hashes and puts the
 versioned executable in `target/dist/`.
+
+## Publish a release
+
+The first release uses the `0.1.0` version already set in `Cargo.toml`.
+Once the release workflow and the changes you want to ship are committed on
+`main`, run the following commands.
+
+```bash
+git tag -a v0.1.0 -m 'Snapture v0.1.0'
+git push origin main
+git push origin v0.1.0
+```
+
+For later releases, update the version in `Cargo.toml`, run
+`cargo update -p snapture` to refresh `Cargo.lock`, and commit both files.
+Use the new version prefixed by `v` when you create and push the tag.
+
+The [release workflow](.github/workflows/release.yml) runs for `vX.Y.Z` tags.
+It builds and tests the executable in an Arch Linux container and publishes
+it with a SHA-256 checksum and generated release notes. Check the
+[Actions tab](https://github.com/mostafa-fallaha/snapture/actions) for build
+status and the [latest release](https://github.com/mostafa-fallaha/snapture/releases/latest)
+for downloads.
 
 ## Known Limitations
 
