@@ -30,12 +30,8 @@ jobs:
             --env "SNAPTURE_RELEASE_TAG=$GITHUB_REF_NAME" \
             archlinux:base-devel bash -se <<'ARCH'
           pacman -Syu --needed --noconfirm rust dbus wayland libxkbcommon
-          cargo install --locked --version 0.9.3 --root /usr/local cargo-about
-
-          model_url=https://ocrs-models.s3-accelerate.amazonaws.com
-          for model in text-detection.rten text-recognition.rten; do
-            curl --fail --location --retry 3 --output "models/$model" "$model_url/$model"
-          done
+          cargo install --locked --features cli --version 0.9.3 --root /usr/local cargo-about
+          bash scripts/download-ocr-models.sh
 
           ./scripts/package-release.sh
           cargo test --locked --release --target x86_64-unknown-linux-gnu
